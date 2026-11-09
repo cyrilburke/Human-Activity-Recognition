@@ -1,0 +1,10 @@
+# Local Python virtual environments
+.venv/
+venv/
+
+# Generated Python bytecode
+__pycache__/
+*.py[cod]
+
+# Jupyter notebook autosave checkpoints
+.ipynb_checkpoints/
