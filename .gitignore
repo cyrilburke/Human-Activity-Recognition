@@ -9,3 +9,5 @@ __pycache__/
 # Jupyter notebook autosave checkpoints
 .ipynb_checkpoints/
 
+# Dataset
+data/
