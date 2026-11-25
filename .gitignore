@@ -11,3 +11,12 @@ __pycache__/
 
 # Dataset
 data/
+
+# Training artifacts and optional local experiment tracking
+outputs/
+mlruns/
+mlartifacts/
+mlflow.db*
+
+# Files
+/PROJECT_TIMELINE.md
