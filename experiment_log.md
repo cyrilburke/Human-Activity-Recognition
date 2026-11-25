@@ -7,3 +7,9 @@
 
 
 
+# **Monday**, 11/25/2026
+
+### *Cyril*
+1. Finished up EDA exploring relationships between variance in data channels and channel means.
+    - Found that laying down should be the easiest to classify based of its x-axis data alone.
+    - More generally, stationary activities are very easy to distiguish from moving activities
