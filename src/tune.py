@@ -1,0 +1,148 @@
+"""Tune HAR hyperparameters with Optuna; trials maximize validation macro F1 via run_training."""
+import argparse
+import copy
+from pathlib import Path
+
+from src.train import load_config, next_grid_folder, run_training
+
+CNN_MODELS = {"small_cnn", "lstm_cnn", "cnn-lstm"}
+TRAINABLE_MODELS = CNN_MODELS | {"lstm"}
+
+
+def search_space(model_type):
+    space = {
+        "learning_rate": {"type": "float", "low": 1e-4, "high": 3e-3, "log": True},
+        "weight_decay": {"type": "float", "low": 1e-6, "high": 1e-3, "log": True},
+        "model.dropout": {"type": "float", "low": 0.0, "high": 0.5},
+    }
+    if model_type in CNN_MODELS:
+        space["model.hidden_channels"] = {"type": "categorical", "choices": [16, 32, 64]}
+        space["model.kernel_size"] = {"type": "categorical", "choices": [3, 5, 9]}
+    return space
+
+
+def validate_config(config):
+    if not isinstance(config, dict) or not isinstance(config.get("model"), dict) or "type" not in config["model"]:
+        raise ValueError("Config must contain a model section with a type")
+    model_type = config["model"]["type"]
+    if model_type == "majority":
+        raise ValueError("Optuna tuning does not apply to the majority baseline")
+    if model_type not in TRAINABLE_MODELS:
+        raise ValueError(f"Unsupported model type for tuning: {model_type}")
+    data = config.get("data") or {}
+    for key in ("train_file", "validation_file"):
+        if not data.get(key):
+            raise ValueError(f"Config must set data.{key}")
+        if Path(data[key]).stem == "test":
+            raise ValueError("The official test set must not be used for tuning")
+
+
+def sample_params(trial, space):
+    params = {}
+    for name, spec in space.items():
+        if spec["type"] == "categorical":
+            params[name] = trial.suggest_categorical(name, spec["choices"])
+        else:
+            params[name] = trial.suggest_float(name, spec["low"], spec["high"], log=spec.get("log", False))
+    return params
+
+
+def apply_params(config, params):
+    config = copy.deepcopy(config)
+    for name, value in params.items():
+        parts = name.split(".")
+        target = config
+        for part in parts[:-1]:
+            target = target.setdefault(part, {})
+        target[parts[-1]] = value
+    return config
+
+
+def trial_config(base, params, study_dir, number):
+    config = apply_params(base, params)
+    config["output_dir"] = str(Path(study_dir) / f"trial_{number:03d}")
+    run_name = f"{Path(study_dir).name}/trial{number}"
+    config["run_name"] = run_name
+    if (config.get("wandb") or {}).get("enabled", False):
+        config["wandb"].setdefault("group", Path(study_dir).name)
+    return config, run_name
+
+
+def best_trial(study):
+    """Highest validation macro F1, then lowest validation loss (matches checkpoint selection)."""
+    import optuna
+    completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+    if not completed:
+        return None
+    return max(completed, key=lambda t: (t.value, -t.user_attrs.get("validation_loss", float("inf"))))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="configs/small_cnn_rotation.yaml")
+    parser.add_argument("--n-trials", type=int, default=20)
+    parser.add_argument("--study-name", help="Default: fresh numbered name, or the config name with --storage")
+    parser.add_argument("--storage", help="Optuna storage URL for resumable studies, e.g. sqlite:///optuna.db")
+    parser.add_argument("--dry-run", action="store_true", help="Print the planned study without training")
+    args = parser.parse_args()
+    if args.n_trials < 1:
+        parser.error("--n-trials must be positive")
+
+    base = load_config(args.config)
+    validate_config(base)
+    if base.pop("grid_search", None) is not None:
+        print("Ignoring grid_search; Optuna samples its own search space.")
+    model_type = base["model"]["type"]
+    output_root = base.get("output_dir", f"outputs/{model_type}")
+    if args.study_name:
+        study_name = args.study_name
+    elif args.storage:
+        study_name = f"{Path(args.config).stem}_optuna"
+    else:
+        study_name = next_grid_folder(f"{output_root}_optuna").name
+    study_dir = Path(output_root).parent / study_name
+    if not args.storage and study_dir.exists():
+        raise ValueError(f"{study_dir} already exists; choose another --study-name or resume with --storage")
+    space = search_space(model_type)
+
+    print(f"Optuna study: {study_name}; {args.n_trials} trials; output: {study_dir}")
+    print(f"Base config: {args.config} ({model_type}); storage: {args.storage or 'in-memory'}")
+    print("Objective: maximize validation macro F1 (validation loss breaks ties for the winner)")
+    for name, spec in space.items():
+        bounds = spec["choices"] if spec["type"] == "categorical" else (
+            f"[{spec['low']}, {spec['high']}]" + (" log" if spec.get("log") else ""))
+        print(f"  {name}: {bounds}")
+    if args.dry_run:
+        print("Preview only: no training or files written.")
+        return
+
+    try:
+        import optuna
+    except ImportError as exc:
+        raise RuntimeError(
+            "Optuna is not installed. Install requirements.txt with your training Python environment."
+        ) from exc
+
+    def objective(trial):
+        config, run_name = trial_config(base, sample_params(trial, space), study_dir, trial.number)
+        print(f"\nTrial {trial.number}: {run_name}", flush=True)
+        metrics = run_training(config, run_name=run_name)
+        trial.set_user_attr("validation_loss", metrics["best_validation"]["loss"])
+        trial.set_user_attr("output_dir", config["output_dir"])
+        return metrics["best_validation"]["macro_f1"]
+
+    study = optuna.create_study(study_name=study_name, storage=args.storage, direction="maximize",
+                                load_if_exists=bool(args.storage),
+                                sampler=optuna.samplers.TPESampler(seed=int(base.get("seed", 444))))
+    study.optimize(objective, n_trials=args.n_trials)
+    winner = best_trial(study)
+    if winner is None:
+        print("No completed trials.")
+        return
+    print(f"\nBest trial: {winner.number} | validation macro F1 {winner.value:.4f}")
+    print(f"Best params: {winner.params}")
+    print(f"Best trial output: {winner.user_attrs['output_dir']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,9 @@
 # First tuning stage: three learning rates with the architecture held fixed.
-mlflow:
+wandb:
   enabled: true
-  experiment: human-activity-recognition
-  tracking_uri: sqlite:///mlflow.db
+  project: human-activity-recognition
+  # entity: optional team/user
+  # mode: online | offline | disabled
 model:
   type: small_cnn
   hidden_channels: 32

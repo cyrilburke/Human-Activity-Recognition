@@ -107,7 +107,7 @@ class GridSearchTests(unittest.TestCase):
         for name, subject in (("train", 1), ("validation", 2)):
             np.savez(self.root / f"{name}.npz", X=X, y=y, subjects=np.full(12, subject))
         config = dict(self.config, epochs=1, batch_size=6, device="cpu", num_threads=2,
-                      mlflow={"enabled": False}, seed=444,
+                      wandb={"enabled": False}, seed=444,
                       augmentation={"rotation": {"enabled": True, "probability": 0.5}},
                       data={"train_file": str(self.root / "train.npz"),
                             "validation_file": str(self.root / "validation.npz")},

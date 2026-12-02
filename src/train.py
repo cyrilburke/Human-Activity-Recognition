@@ -2,12 +2,12 @@
 import argparse
 import copy
 import csv
-from contextlib import nullcontext
+from contextlib import contextmanager
 import itertools
 import json
-import os
 from pathlib import Path
 import random
+import re
 import shutil
 import time
 
@@ -78,6 +78,45 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def load_config(path):
+    with open(path, encoding="utf-8") as stream:
+        return yaml.safe_load(stream)
+
+
+@contextmanager
+def tracking_run(config, run_name, params):
+    """Yield a W&B run when enabled (otherwise None); always finish it."""
+    settings = config.get("wandb") or {}
+    if not settings.get("enabled", False):
+        yield None
+        return
+    try:
+        import wandb
+    except ImportError as exc:
+        raise RuntimeError(
+            "W&B is enabled but not installed. Install requirements.txt with your "
+            "training Python environment, or set wandb.enabled: false."
+        ) from exc
+    run = wandb.init(project=settings.get("project", "human-activity-recognition"),
+                     entity=settings.get("entity"), mode=settings.get("mode"),
+                     group=settings.get("group"), name=run_name, config=params)
+    try:
+        yield run
+    except BaseException:
+        run.finish(exit_code=1)
+        raise
+    run.finish()
+
+
+def log_outputs(run, run_name, output_dir):
+    import wandb
+    # Artifact names allow only letters, digits, dashes, underscores, and dots.
+    artifact = wandb.Artifact(re.sub(r"[^\w.-]", "-", run_name), type="model")
+    for name in ("best_model.pt", "history.json", "metrics.json", "resolved_config.yaml"):
+        artifact.add_file(str(output_dir / name))
+    run.log_artifact(artifact)
+
+
 def validate_partitions(training, validation):
     if training.subjects is None or validation.subjects is None:
         raise ValueError("Training and validation require subjects; run src.prepare_data first")
@@ -133,19 +172,8 @@ def run_training(config, run_name=None):
     resolved_config["augmentation"] = augmentation
     (output_dir / "resolved_config.yaml").write_text(yaml.safe_dump(resolved_config, sort_keys=False), encoding="utf-8")
 
-    # Local files are always saved. Configs can disable tracking; no server is required.
-    tracking = config.get("mlflow", {})
-    mlflow = None
-    if tracking.get("enabled", False):
-        try:
-            import mlflow
-        except ImportError as exc:
-            raise RuntimeError(
-                "MLflow is enabled but not installed. Install requirements.txt with your "
-                "training Python environment, or set mlflow.enabled: false."
-            ) from exc
-        mlflow.set_tracking_uri(tracking.get("tracking_uri", os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")))
-        mlflow.set_experiment(tracking.get("experiment", "human-activity-recognition"))
+    # Local files are always saved and remain authoritative; W&B tracking is optional.
+    run_name = run_name or config.get("run_name", model_type)
     optimizer = None if model_type == "majority" else torch.optim.Adam(
         model.parameters(), lr=float(config.get("learning_rate", 1e-3)),
         weight_decay=float(config.get("weight_decay", 0.0)))
@@ -155,10 +183,8 @@ def run_training(config, run_name=None):
     best_epoch = 0
     stale_epochs = 0
     started = time.perf_counter()
-    with mlflow.start_run(run_name=run_name or config.get("run_name", model_type)) if mlflow else nullcontext():
-        if mlflow:
-            mlflow.log_params(flatten_dict(resolved_config))
-            mlflow.log_param("runtime_device", str(device))
+    params = {**flatten_dict(resolved_config), "runtime_device": str(device)}
+    with tracking_run(config, run_name, params) as run:
         for epoch in range(1, (1 if optimizer is None else epochs) + 1):
             if optimizer is not None:
                 model.train()
@@ -185,8 +211,8 @@ def run_training(config, run_name=None):
             row = {"epoch": epoch, **train_metrics,
                    **{f"validation_{key}": validation_metrics[key] for key in ("loss", "accuracy", "macro_f1")}}
             history.append(row)
-            if mlflow:
-                mlflow.log_metrics({k: v for k, v in row.items() if k != "epoch"}, step=epoch)
+            if run:
+                run.log({k: v for k, v in row.items() if k != "epoch"}, step=epoch)
             print(f"Epoch {epoch:02d}: loss {train_metrics['training_loss']:.4f}; "
                   f"validation accuracy {validation_metrics['accuracy']:.4f}; "
                   f"macro F1 {validation_metrics['macro_f1']:.4f}", flush=True)
@@ -216,11 +242,11 @@ def run_training(config, run_name=None):
                    "checkpoint": str(checkpoint_path)}
         write_json(output_dir / "history.json", history)
         write_json(output_dir / "metrics.json", metrics)
-        if mlflow:
-            mlflow.log_metric("best_validation_macro_f1", best_metrics["macro_f1"])
-            mlflow.log_param("best_epoch", best_epoch)
-            for name in ("best_model.pt", "history.json", "metrics.json", "resolved_config.yaml"):
-                mlflow.log_artifact(str(output_dir / name))
+        if run:
+            run.summary["best_validation_macro_f1"] = best_metrics["macro_f1"]
+            run.summary["best_epoch"] = best_epoch
+            if (config.get("wandb") or {}).get("log_artifacts", True):
+                log_outputs(run, run_name, output_dir)
     print(f"Saved {model_type} results to {output_dir}")
     return metrics
 
@@ -317,8 +343,7 @@ def main():
     parser.add_argument("--config", default="configs/small_cnn.yaml")
     parser.add_argument("--dry-run", action="store_true", help="Preview a grid without training or writing files")
     args = parser.parse_args()
-    with open(args.config, encoding="utf-8") as stream:
-        config = yaml.safe_load(stream)
+    config = load_config(args.config)
     if "grid_search" not in config:
         if args.dry_run:
             parser.error("--dry-run requires a config containing grid_search")

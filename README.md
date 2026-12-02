@@ -15,7 +15,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-This installs the training, notebook, and MLflow tracking dependencies. If `.venv` already exists, rerun only the `pip install -r requirements.txt` command to install any newly added dependencies.
+This installs the training, notebook, Weights & Biases (W&B) tracking, and Optuna tuning dependencies. If `.venv` already exists, rerun only the `pip install -r requirements.txt` command to install any newly added dependencies. To log runs to W&B, sign in once with `.\.venv\Scripts\python.exe -m wandb login`; the API key is stored in your user profile, not in this repository.
 
 Download and extract the dataset so `data/train` and `data/test` contain the original UCI files, including `Inertial Signals`. For notebooks, select `.venv` as the kernel and use `data_dir = Path("../data")`.
 
@@ -55,7 +55,7 @@ The original model configs remain clean baselines. For an orientation-only exper
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation.yaml
 ```
 
-Equivalent `lstm_rotation.yaml` and `lstm_cnn_rotation.yaml` configs are provided. Each uses the same prepared data as its baseline, a separate output folder, and a distinct MLflow run name. Training settings can be tuned independently; match them when measuring the effect of augmentation alone. The controlling section is:
+Equivalent `lstm_rotation.yaml` and `lstm_cnn_rotation.yaml` configs are provided. Each uses the same prepared data as its baseline, a separate output folder, and a distinct W&B run name. Training settings can be tuned independently; match them when measuring the effect of augmentation alone. The controlling section is:
 
 ```yaml
 augmentation:
@@ -74,7 +74,7 @@ On each training read, 50% of windows are selected for a random rotation around 
 
 The same rotation applies to all 128 timesteps and to all three sensor groups: total acceleration, body acceleration, and gyroscope. Paired signs/swaps preserve a proper coordinate rotation. x remains fixed, and vector magnitudes are preserved. These discrete orientations do not cover arbitrary real-world phone placement or reproduce placement-dependent changes in the motion itself.
 
-Transforms operate on copies in physical units before the model normalizes inputs. Labels and stored arrays are unchanged; normalization is still fitted on the original training partition. The training seed controls random sampling. Standard validation, checkpoint selection, and prediction use unaugmented inputs. Noise and missing-data augmentation are not implemented or enabled in this experiment. Resolved augmentation settings are saved in the config, checkpoint, metrics, and MLflow parameters. Omit the section or set `enabled: false` for a clean run.
+Transforms operate on copies in physical units before the model normalizes inputs. Labels and stored arrays are unchanged; normalization is still fitted on the original training partition. The training seed controls random sampling. Standard validation, checkpoint selection, and prediction use unaugmented inputs. Noise and missing-data augmentation are not implemented or enabled in this experiment. Resolved augmentation settings are saved in the config, checkpoint, metrics, and W&B run config. Omit the section or set `enabled: false` for a clean run.
 
 To compare robustness, evaluate both the clean and augmented checkpoints on the same validation inputs at each fixed angle. For example, after training:
 
@@ -82,7 +82,7 @@ To compare robustness, evaluate both the clean and augmented checkpoints on the 
 .\.venv\Scripts\python.exe -m src.evaluate --checkpoint outputs/small_cnn_rotation/best_model.pt --input data/processed/validation.npz --rotation-degrees 90 --output outputs/small_cnn_rotation/validation_yz90.json
 ```
 
-Use angles `0`, `90`, `180`, and `270`, and distinct output filenames; `0` is the clean reference. Repeat for `outputs/small_cnn/best_model.pt`. This explicit check rotates every window consistently and records `input_rotation_degrees` in its JSON report. Evaluation reports are saved locally; the standalone evaluation command does not log them to MLflow. Compare clean and rotated accuracy/macro F1 and per-activity errors before adding other augmentations. Reserve official test evaluation for frozen model choices.
+Use angles `0`, `90`, `180`, and `270`, and distinct output filenames; `0` is the clean reference. Repeat for `outputs/small_cnn/best_model.pt`. This explicit check rotates every window consistently and records `input_rotation_degrees` in its JSON report. Evaluation reports are saved locally; the standalone evaluation command does not log them to W&B. Compare clean and rotated accuracy/macro F1 and per-activity errors before adding other augmentations. Reserve official test evaluation for frozen model choices.
 
 ## Predict and evaluate
 
@@ -106,8 +106,43 @@ Evaluation saves accuracy, macro F1, loss, per-class precision/recall/F1, and a 
 
 ## Experiments and checks
 
-YAML configs support optional grid search. Each combination gets its own training
-run, checkpoint, and MLflow entry. Start with the three-run learning-rate sweep:
+### Hyperparameter tuning with Optuna (preferred)
+
+`src.tune` runs an Optuna study over a normal training config. Every trial calls
+the same `run_training` path as `src.train` and is scored by its best validation
+macro F1; the winner is the highest macro F1, with lower validation loss breaking
+ties, exactly like checkpoint selection. The official test set is never used.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --dry-run
+.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20
+```
+
+The search covers `learning_rate` (log scale, 1e-4 to 3e-3), `weight_decay` (log
+scale, 1e-6 to 1e-3), and `model.dropout` (0 to 0.5). For CNN-based models
+(`small_cnn`, `lstm_cnn`) it also chooses `model.hidden_channels` from 16/32/64
+and `model.kernel_size` from 3/5/9. The sampler is seeded with the config's `seed`.
+The majority baseline cannot be tuned.
+
+Each study writes to a fresh folder next to the config's `output_dir`, such as
+`outputs/small_cnn_rotation_optuna_1/trial_000/`, containing each trial's normal
+training artifacts. When W&B is enabled, trials are logged as separate runs grouped
+by study name. The command ends by printing the best parameters, validation macro
+F1, and the winning trial's output folder. To resume a study later, give it a
+storage database (ignored by Git); rerunning the same command adds trials to the
+same study and folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
+```
+
+Use `--study-name` to choose the study (and folder) name yourself.
+
+### Grid search
+
+YAML configs also support grid search, which remains available but is no longer
+the preferred tuning path. Each combination gets its own training run, checkpoint,
+and W&B run. Start with the three-run learning-rate sweep:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation_lr_grid.yaml --dry-run
@@ -160,33 +195,36 @@ grid_search:
   model.dropout: [0.1, 0.3]
 ```
 
-MLflow is installed by the setup command and enabled in the supplied model configs:
+### Experiment tracking with W&B
+
+Weights & Biases is installed by the setup command and enabled in the supplied model configs:
 
 ```yaml
-mlflow:
+wandb:
   enabled: true
-  experiment: human-activity-recognition
-  tracking_uri: sqlite:///mlflow.db
+  project: human-activity-recognition
+  # entity: optional team/user
+  # mode: online | offline | disabled
 ```
 
-Training writes directly to the local `mlflow.db` database; a running MLflow server is not required. Always launch training and the UI from the repository root so they use the same database. To browse runs, open a second PowerShell terminal in that folder and run:
+Run `wandb login` once (see Setup), then train normally. For example:
 
 ```powershell
-.\.venv\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5000
+.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
 ```
 
-Open [the local MLflow UI](http://127.0.0.1:5000), select `human-activity-recognition`, and select runs to compare their parameters and metric curves. Leave the UI terminal running while viewing it; press Ctrl+C to stop it.
+Runs appear in the `human-activity-recognition` project on [wandb.ai](https://wandb.ai), where you can compare parameters and metric curves. Set `entity` to log to a team. Use `mode: offline` to record runs locally without network access (upload later with `wandb sync`). Local W&B run files go to `wandb/`, which is excluded from Git.
 
-Each training run (including each grid-search trial) logs:
+Each training run (including each grid-search or Optuna trial) logs:
 
 - Configuration parameters and the runtime device.
 - Training loss/accuracy and validation loss/accuracy/macro F1 at every epoch.
-- Best validation macro F1 and the best epoch.
-- The checkpoint, `history.json`, `metrics.json`, and `resolved_config.yaml` as downloadable artifacts.
+- Best validation macro F1 and the best epoch, as run summary values.
+- The checkpoint, `history.json`, `metrics.json`, and `resolved_config.yaml` as a model artifact (set `log_artifacts: false` under `wandb` to skip the upload).
 
-Per-class scores, the confusion matrix, training duration, and parameter count are available in the `metrics.json` artifact; they are not currently logged as separate chartable MLflow metrics. Runs made before tracking was enabled are not imported automatically. The database, local MLflow artifact folders, and training outputs are excluded from Git.
+The local output folder remains the authoritative record: those files are always written, whether or not tracking is enabled. Per-class scores, the confusion matrix, training duration, and parameter count are available in `metrics.json`; they are not logged as separate W&B charts. Set `wandb.enabled: false` to save only local training outputs; no W&B account or network is needed then.
 
-Set `mlflow.enabled: false` to save only local training outputs. For a shared tracking server, change `mlflow.tracking_uri` to its URL. The explicit config value takes priority over `MLFLOW_TRACKING_URI`; remove the config's `tracking_uri` entry if you want to use that environment variable instead.
+### Regression checks
 
 Run the regression checks:
 

@@ -14,9 +14,8 @@ data/
 
 # Training artifacts and local experiment tracking
 outputs/
-mlruns/
-mlartifacts/
-mlflow.db*
+wandb/
+optuna.db*
 
 # Files
 /PROJECT_TIMELINE.md

@@ -1,9 +1,10 @@
 # Optional full search: 3 x 3 x 3 x 3 = 81 independent training runs.
 # Narrow any list to one value to stage the search and reduce runtime.
-mlflow:
+wandb:
   enabled: true
-  experiment: human-activity-recognition
-  tracking_uri: sqlite:///mlflow.db
+  project: human-activity-recognition
+  # entity: optional team/user
+  # mode: online | offline | disabled
 model:
   type: small_cnn
   hidden_channels: 32

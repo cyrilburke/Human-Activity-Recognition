@@ -1,8 +1,9 @@
 # Orientation-only experiment; x stays fixed. Clean baseline: lstm.yaml
-mlflow:
+wandb:
   enabled: true
-  experiment: human-activity-recognition
-  tracking_uri: sqlite:///mlflow.db
+  project: human-activity-recognition
+  # entity: optional team/user
+  # mode: online | offline | disabled
 model:
   type: lstm
   hidden_channels: 32
