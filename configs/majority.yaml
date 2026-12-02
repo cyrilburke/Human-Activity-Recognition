@@ -1,0 +1,15 @@
+mlflow:
+  enabled: true
+  experiment: human-activity-recognition
+  tracking_uri: sqlite:///mlflow.db
+
+model:
+  type: majority
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/majority
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64

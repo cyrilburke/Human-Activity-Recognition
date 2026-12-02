@@ -8,3 +8,15 @@ __pycache__/
 
 # Jupyter notebook autosave checkpoints
 .ipynb_checkpoints/
+
+# Dataset
+data/
+
+# Training artifacts and local experiment tracking
+outputs/
+mlruns/
+mlartifacts/
+mlflow.db*
+
+# Files
+/PROJECT_TIMELINE.md

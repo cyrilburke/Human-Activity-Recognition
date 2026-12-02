@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Motion Lab · Live activity</title><link rel="stylesheet" href="/dashboard.css"><script src="/dashboard.js" defer></script></head>
+<body>
+<header><a class="brand" href="/">⌁ <span>Motion Lab</span></a><span class="project">EGR 444 / HUMAN ACTIVITY RECOGNITION</span><span id="connection" class="badge">Connecting…</span></header>
+<main>
+<div class="intro"><div><p class="eyebrow">FROM MOTION TO MEANING</p><h1>Your activity, live.</h1><p>Connect your phone. Start moving. See what the model recognizes.</p></div><a class="button secondary" href="#setup">Connection guide</a></div>
+<div class="layout">
+<aside class="card" id="setup"><p class="eyebrow">GET CONNECTED</p><h2>Link your phone</h2><p>Use <strong>Sensor Logger by Choi Tsz Hei</strong> on the same Wi-Fi as this computer.</p>
+<ol class="steps"><li><h3>Enable motion sensors</h3><p>Turn on Accelerometer, Gravity, and Gyroscope. Set each to <strong>50 Hz</strong> and turn <strong>Standardise Units &amp; Frames ON</strong>.</p></li><li><h3>Set up HTTP Push</h3><p>In the app settings, enable HTTP Push and paste this address.</p><label for="push-url">Computer’s network address</label><input id="push-url" spellcheck="false" aria-describedby="url-help"><datalist id="addresses"></datalist><button id="copy" class="button" type="button">Copy push URL</button><p id="url-help" class="small">Choose your Wi-Fi IPv4 address if your computer has multiple adapters.</p><p id="copy-result" role="status"></p></li><li><h3>Start recording</h3><p>Allow Local Network access, test pushing, then tap <strong>Start Recording</strong> in Sensor Logger. Keep the app open.</p></li></ol>
+<details><summary>Phone isn’t connecting?</summary><p>Open the push address with <code>/health</code> instead of <code>/data</code> in your phone’s browser. Check your Wi-Fi address, Python’s private-network firewall access, and iOS Local Network permission. Guest networks may block device connections.</p></details>
+</aside>
+<section class="monitor" aria-label="Live monitor">
+<div class="toolbar"><h2>Live monitor</h2><label>Recording <select id="session"><option value="">Waiting for a phone</option></select></label></div>
+<div id="notice" class="notice" role="status">Checking the receiver…</div>
+<article class="card activity"><div class="activity-top"><p class="eyebrow">CURRENT ACTIVITY</p><span id="stream-state" class="badge">Waiting</span></div><div class="activity-body"><div class="motion-mark" aria-hidden="true">⌁</div><div><h2 id="activity">Ready when you are</h2><p id="activity-detail">Your first classification will appear after a full window of motion.</p></div><div class="score"><strong id="score">—</strong><span>model score</span></div></div><div class="buffer-label"><span id="buffer-label">Waiting for sensor data</span><span>128 samples / 2.56 s</span></div><progress id="buffer" max="128" value="0" aria-label="Sensor window progress"></progress></article>
+<div class="stats"><div class="card"><span>Accelerometer</span><strong id="accel">— <small>Hz</small></strong></div><div class="card"><span>Gravity</span><strong id="gravity">— <small>Hz</small></strong></div><div class="card"><span>Gyroscope</span><strong id="gyro">— <small>Hz</small></strong></div></div>
+<div class="detail-grid"><article class="card"><h2>Activity scores</h2><p class="small">How the latest window compares across all six activities.</p><div id="probabilities"></div><p class="small footnote">Model scores are uncalibrated, not a measure of certainty.</p></article><article class="card"><h2>Recent predictions</h2><p class="small">Latest 30 predictions for this recording.</p><ol id="history" class="history"><li>No predictions yet.</li></ol></article></div>
+<div class="model-info"><span>MODEL <strong id="model">Loading…</strong></span><p>Prototype · Keep the phone near your waist in a consistent orientation. Live phone accuracy requires validation.</p></div>
+</section></div>
+<footer><span>Motion Lab</span><span>Cyril Burke &amp; Damian Lapena Vidal · University of Rhode Island</span></footer>
+</main></body></html>
