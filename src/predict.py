@@ -1,44 +1,37 @@
-"""Generate activity predictions."""
+"""Generate activity IDs, names, and probabilities from a trained HAR checkpoint."""
 import argparse
 from pathlib import Path
+
 import numpy as np
-import torch
-from torch.utils.data import DataLoader
-from src.dataset import SSTDataset
-from src.model import build_model
+
+from src.dataset import CLASS_NAMES, HARDataset
+from src.inference import choose_device, load_model, predict_probabilities
+
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("--input", default="data/test_inputs.npz"); p.add_argument("--output", default="outputs/test_predictions.npz")
-    p.add_argument("--model", default="persistence"); p.add_argument("--checkpoint"); p.add_argument("--batch-size", type=int, default=64); p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"]); args = p.parse_args()
-    device_name = "cuda" if args.device == "auto" and torch.cuda.is_available() else args.device
-    if device_name == "auto": device_name = "cpu"
-    if device_name == "cuda" and not torch.cuda.is_available(): raise RuntimeError("CUDA was requested, but no CUDA GPU is available")
-    device = torch.device(device_name); dataset = SSTDataset(args.input, require_targets=False); loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
-    if args.checkpoint:
-        checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False); model_type = checkpoint["model_type"]; model_cfg = checkpoint.get("model_config", {})
-        model_options = {}
-        if model_type == "transformer":
-            model_options = {
-                "nhead": int(model_cfg.get("nhead", 4)),
-                "num_layers": int(model_cfg.get("num_layers", 2)),
-                "dim_feedforward": int(model_cfg.get("dim_feedforward", 128)),
-                "dropout": float(model_cfg.get("dropout", 0.1)),
-            }
-        model = build_model(model_type, hidden_channels=int(model_cfg.get("hidden_channels", 32)), input_mean=float(checkpoint["input_mean"]), input_std=float(checkpoint["input_std"]), **model_options)
-        model.load_state_dict(checkpoint["model_state_dict"])
-    else:
-        model_type = args.model
-        if model_type != "persistence": raise ValueError("A trained model requires --checkpoint")
-        model = build_model(model_type)
-    model = model.to(device).eval(); batches = []
-    with torch.no_grad():
-        for x in loader: batches.append(model(x.to(device)).cpu().numpy())
-    predictions = np.concatenate(batches, axis=0)
-    with np.load(args.input, allow_pickle=False) as source:
-        dates, lat, lon = source["dates"], source["lat"], source["lon"]
-        mask = source["mask"] if "mask" in source else np.ones((len(lat), len(lon)), bool)
-    output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(output, predictions=predictions, dates=dates, lat=lat, lon=lon, mask=mask, model=np.asarray(model_type))
-    print(f"Saved {predictions.shape[0]} forecasts from {model_type} to {output}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", default="data/processed/test.npz")
+    parser.add_argument("--output", default="outputs/test_predictions.npz")
+    parser.add_argument("--checkpoint", required=True)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"])
+    args = parser.parse_args()
+    device = choose_device(args.device)
+    model, checkpoint = load_model(args.checkpoint, device)
+    dataset = HARDataset(args.input, require_targets=False)
+    probabilities = predict_probabilities(model, dataset.X, args.batch_size, device)
+    predictions = probabilities.argmax(axis=1)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    payload = dict(predictions=predictions, activity_ids=predictions + 1,
+                   activity_names=np.asarray(CLASS_NAMES)[predictions],
+                   probabilities=probabilities, class_names=CLASS_NAMES,
+                   model=np.asarray(checkpoint["model_config"]["type"]))
+    if dataset.subjects is not None:
+        payload["subjects"] = dataset.subjects
+    np.savez_compressed(output, **payload)
+    print(f"Saved {len(predictions)} activity predictions to {output}")
 
-if __name__ == "__main__": main()
+
+if __name__ == "__main__":
+    main()

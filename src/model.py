@@ -1,90 +1,101 @@
-"""Models used."""
-from __future__ import annotations
+"""Six-class HAR classifiers sharing (batch, time, channels) inputs."""
 import torch
 from torch import nn
-import math
 
-class PersistenceModel(nn.Module):
-    """Repeat the most recently observed SST map for each forecast day."""
-    def __init__(self, forecast_days: int = 3):
-        super().__init__(); self.forecast_days = forecast_days
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.ndim != 4: raise ValueError("Expected x with shape (batch, time, latitude, longitude)")
-        return x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+from src.dataset import NUM_CHANNELS, NUM_CLASSES, WINDOW_SIZE
 
-class SmallCNN(nn.Module):
-    """Compact spatial model that predicts corrections to persistence."""
-    def __init__(self, hidden_channels=32, forecast_days=3, input_mean=0.0, input_std=1.0):
+
+class HARModel(nn.Module):
+    def __init__(self, input_mean=0.0, input_std=1.0):
         super().__init__()
-        if input_std <= 0: raise ValueError("input_std must be positive")
-        self.forecast_days, self.hidden_channels = forecast_days, hidden_channels
-        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
-        self.register_buffer("input_std", torch.tensor(float(input_std)))
-        self.network = nn.Sequential(
-            nn.Conv2d(14, hidden_channels, 3, padding=1), nn.ReLU(),
-            nn.Conv2d(hidden_channels, hidden_channels, 3, padding=1), nn.ReLU(),
-            nn.Conv2d(hidden_channels, forecast_days, 1),
-        )
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.ndim != 4 or x.shape[1] != 14: raise ValueError("Expected x with shape (batch, 14, latitude, longitude)")
-        correction = self.network((x - self.input_mean) / self.input_std) * self.input_std
-        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
-        return persistence + correction
+        mean = torch.as_tensor(input_mean, dtype=torch.float32).flatten()
+        std = torch.as_tensor(input_std, dtype=torch.float32).flatten()
+        if (mean.numel() not in (1, NUM_CHANNELS) or std.numel() not in (1, NUM_CHANNELS)
+                or not torch.isfinite(mean).all() or not torch.isfinite(std).all()
+                or (std <= 0).any()):
+            raise ValueError("Input statistics must be finite scalars or nine values; std must be positive")
+        self.register_buffer("input_mean", mean.expand(NUM_CHANNELS).clone())
+        self.register_buffer("input_std", std.expand(NUM_CHANNELS).clone())
 
-class LSTMModel(nn.Module):
-    """LSTM over flattened daily maps that predicts corrections to persistence."""
-    def __init__(self, hidden_size=32, forecast_days=3, grid_shape=(12, 14), input_mean=0.0, input_std=1.0):
-        super().__init__()
-        if input_std <= 0: raise ValueError("input_std must be positive")
-        self.forecast_days, self.grid_shape = forecast_days, grid_shape
-        cells = grid_shape[0] * grid_shape[1]
-        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
-        self.register_buffer("input_std", torch.tensor(float(input_std)))
-        self.lstm = nn.LSTM(input_size=cells, hidden_size=hidden_size, batch_first=True)
-        self.readout = nn.Linear(hidden_size, forecast_days * cells)
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        sequence = ((x - self.input_mean) / self.input_std).flatten(start_dim=2)   # (batch, 14, 168)
-        _, (final_hidden, _) = self.lstm(sequence)                                  # final_hidden[-1]: (batch, hidden_size)
-        correction = self.readout(final_hidden[-1]).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
-        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
-        return persistence + correction   
-        
-class LSTM_CNN(nn.Module):
-    def __init__(self, hidden_size=32, num_layers=1, forecast_days=3, grid_shape=(12,14), input_mean=0.0, input_std=1.0):
-        super(LSTM_CNN, self).__init__()
-        if input_std <= 0: raise ValueError("input_std must be positive")
-        self.forecast_days, self.grid_shape = forecast_days, grid_shape
-        cells = grid_shape[0] * grid_shape[1]
-        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
-        self.register_buffer("input_std", torch.tensor(float(input_std)))
-        self.lstm = nn.LSTM(input_size=cells, hidden_size=hidden_size, num_layers=num_layers, batch_first=True)
-        self.cnn = nn.Sequential(
-            nn.Conv1d(in_channels=hidden_size, out_channels=64, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.MaxPool1d(kernel_size=2, stride=2),
-            nn.Conv1d(in_channels=64, out_channels=128, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.MaxPool1d(kernel_size=2, stride=2),
-            #flatten
-            nn.Flatten(),
-            nn.LazyLinear(out_features=256),
-            nn.ReLU(),
-            nn.Linear(in_features=256, out_features=forecast_days * cells)
-        )
+    def normalize(self, x):
+        if x.ndim != 3 or x.shape[1:] != (WINDOW_SIZE, NUM_CHANNELS):
+            raise ValueError("Expected x with shape (batch, 128, 9)")
+        return (x - self.input_mean) / self.input_std
+
+
+class MajorityClassModel(HARModel):
+    """Training-label majority reference for independently classified windows."""
+    def __init__(self, majority_class=0, **kwargs):
+        super().__init__(**kwargs)
+        if not 0 <= majority_class < NUM_CLASSES:
+            raise ValueError("majority_class must be in 0..5")
+        self.register_buffer("majority_class", torch.tensor(majority_class, dtype=torch.long))
 
     def forward(self, x):
-        out, _ = self.lstm(((x - self.input_mean) / self.input_std).flatten(start_dim=2))
-        out = out.permute(0, 2, 1)
-        out = self.cnn(out)
-        out = out.reshape(x.shape[0], self.forecast_days, *self.grid_shape)
-        return x[:, -1:, :, :] + out * self.input_std
+        self.normalize(x)
+        # Finite logits keep cross-entropy defined for the baseline.
+        scores = torch.zeros(NUM_CLASSES, device=x.device, dtype=x.dtype)
+        scores[self.majority_class] = 1.0
+        return scores.expand(len(x), -1)
 
-def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dropout=0.1, num_layers=2, dim_feedforward=128) -> nn.Module:
-    if model_type == "persistence": return PersistenceModel()
+
+class SmallCNN(HARModel):
+    """Temporal 1D convolutions followed by pooled six-class logits."""
+    def __init__(self, hidden_channels=32, kernel_size=5, dropout=0.1, **kwargs):
+        super().__init__(**kwargs)
+        self.network = nn.Sequential(
+            nn.Conv1d(NUM_CHANNELS, hidden_channels, kernel_size, padding=kernel_size // 2),
+            nn.ReLU(), nn.MaxPool1d(2),
+            nn.Conv1d(hidden_channels, hidden_channels * 2, kernel_size, padding=kernel_size // 2),
+            nn.ReLU(), nn.AdaptiveAvgPool1d(1), nn.Flatten(),
+            nn.Dropout(dropout), nn.Linear(hidden_channels * 2, NUM_CLASSES))
+
+    def forward(self, x):
+        return self.network(self.normalize(x).transpose(1, 2))
+
+
+class LSTMModel(HARModel):
+    """Read each nine-channel timestep and classify the final hidden state."""
+    def __init__(self, hidden_size=32, num_layers=1, dropout=0.1, **kwargs):
+        super().__init__(**kwargs)
+        self.lstm = nn.LSTM(NUM_CHANNELS, hidden_size, num_layers=num_layers,
+                            batch_first=True, dropout=dropout if num_layers > 1 else 0.0)
+        self.readout = nn.Sequential(nn.Dropout(dropout), nn.Linear(hidden_size, NUM_CLASSES))
+
+    def forward(self, x):
+        _, (hidden, _) = self.lstm(self.normalize(x))
+        return self.readout(hidden[-1])
+
+
+class LSTM_CNN(HARModel):
+    """Preserve the original hybrid order: LSTM sequence, then temporal CNN."""
+    def __init__(self, hidden_size=32, num_layers=1, kernel_size=5, dropout=0.1, **kwargs):
+        super().__init__(**kwargs)
+        self.lstm = nn.LSTM(NUM_CHANNELS, hidden_size, num_layers=num_layers,
+                            batch_first=True, dropout=dropout if num_layers > 1 else 0.0)
+        self.cnn = nn.Sequential(
+            nn.Conv1d(hidden_size, hidden_size * 2, kernel_size, padding=kernel_size // 2),
+            nn.ReLU(), nn.MaxPool1d(2),
+            nn.Conv1d(hidden_size * 2, hidden_size * 4, kernel_size, padding=kernel_size // 2),
+            nn.ReLU(), nn.AdaptiveAvgPool1d(1), nn.Flatten(), nn.Dropout(dropout),
+            nn.Linear(hidden_size * 4, NUM_CLASSES))
+
+    def forward(self, x):
+        sequence, _ = self.lstm(self.normalize(x))
+        return self.cnn(sequence.transpose(1, 2))
+
+
+def build_model(model_type, *, hidden_channels=32, input_mean=0.0, input_std=1.0,
+                kernel_size=5, dropout=0.1, num_layers=1, majority_class=0):
+    if hidden_channels <= 0 or num_layers <= 0 or kernel_size <= 0 or kernel_size % 2 == 0:
+        raise ValueError("Hidden size/layers must be positive and kernel_size must be positive and odd")
+    options = {"input_mean": input_mean, "input_std": input_std}
+    if model_type == "majority":
+        return MajorityClassModel(majority_class=majority_class, **options)
     if model_type == "small_cnn":
-        return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
+        return SmallCNN(hidden_channels, kernel_size, dropout, **options)
     if model_type == "lstm":
-        return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
-    if model_type == "cnn-lstm":
-        return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
-    raise ValueError(f"Unknown model type: {model_type}")
+        return LSTMModel(hidden_channels, num_layers, dropout, **options)
+    if model_type in ("lstm_cnn", "cnn-lstm"):
+        return LSTM_CNN(hidden_channels, num_layers, kernel_size, dropout, **options)
+    raise ValueError(f"Unknown HAR model type: {model_type}")

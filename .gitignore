@@ -12,7 +12,7 @@ __pycache__/
 # Dataset
 data/
 
-# Training artifacts and optional local experiment tracking
+# Training artifacts and local experiment tracking
 outputs/
 mlruns/
 mlartifacts/

@@ -1,0 +1,28 @@
+# Orientation-only experiment; x stays fixed. Clean baseline: lstm_cnn.yaml
+mlflow:
+  enabled: true
+  experiment: human-activity-recognition
+  tracking_uri: sqlite:///mlflow.db
+model:
+  type: lstm_cnn
+  hidden_channels: 32
+  num_layers: 1
+  kernel_size: 5
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_cnn_rotation
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_cnn_yz_rotation
+augmentation:
+  rotation:
+    enabled: true
+    probability: 0.5
