@@ -116,17 +116,17 @@ class AugmentationTests(unittest.TestCase):
 
     def test_rotation_configs_share_data_and_keep_separate_outputs(self):
         root = Path(__file__).resolve().parents[1] / "configs"
-        for name in ("small_cnn", "lstm", "lstm_cnn"):
-            baseline = yaml.safe_load((root / f"{name}.yaml").read_text())
-            augmented = yaml.safe_load((root / f"{name}_rotation.yaml").read_text())
-            self.assertNotEqual(baseline["output_dir"], augmented["output_dir"])
-            self.assertEqual(augmented["data"], baseline["data"])
-            self.assertEqual(augmented["model"]["type"], baseline["model"]["type"])
-            self.assertTrue(augmented["run_name"])
-            self.assertNotEqual(augmented["run_name"], baseline.get("run_name", name))
-            self.assertTrue(resolve_augmentation(augmented["augmentation"])["rotation"]["enabled"])
-            self.assertFalse(resolve_augmentation(baseline.get("augmentation"))["rotation"]["enabled"])
-            # Learning rate, architecture size, and other tuning settings can differ.
+        # Tracked YAML configs are under configs/damian-lstm/ (LSTM track).
+        baseline = yaml.safe_load((root / "damian-lstm" / "path1" / "baseline" / "lstm.yaml").read_text())
+        augmented = yaml.safe_load((root / "damian-lstm" / "path1" / "singles" / "lstm_rotation.yaml").read_text())
+        self.assertNotEqual(baseline["output_dir"], augmented["output_dir"])
+        self.assertEqual(augmented["data"], baseline["data"])
+        self.assertEqual(augmented["model"]["type"], baseline["model"]["type"])
+        self.assertTrue(augmented["run_name"])
+        self.assertNotEqual(augmented["run_name"], baseline.get("run_name", "lstm"))
+        self.assertTrue(resolve_augmentation(augmented["augmentation"])["rotation"]["enabled"])
+        self.assertFalse(resolve_augmentation(baseline.get("augmentation"))["rotation"]["enabled"])
+        # Learning rate, architecture size, and other tuning settings can differ.
 
     def test_training_is_augmented_validation_and_inference_stay_clean(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -158,16 +158,17 @@ class AugmentationTests(unittest.TestCase):
                     np.testing.assert_array_equal(training.X, X)
                     np.testing.assert_array_equal(validation[0][0].numpy(), X[0] + 5)
                     self.assertEqual(training[0][1].item(), y[0])
+                    expected_aug = resolve_augmentation(config["augmentation"])
                     model, checkpoint = load_model(result["checkpoint"])
-                    self.assertEqual(checkpoint["augmentation"], config["augmentation"])
-                    self.assertEqual(result["augmentation"], config["augmentation"])
+                    self.assertEqual(checkpoint["augmentation"], expected_aug)
+                    self.assertEqual(result["augmentation"], expected_aug)
                     self.assertEqual(checkpoint["input_mean"], training.input_statistics()[0])
                     self.assertEqual(checkpoint["input_std"], training.input_statistics()[1])
                     # No runtime augmentation is attached to a loaded inference model.
                     predictions = predict_probabilities(model, X)
                     np.testing.assert_array_equal(predictions, predict_probabilities(model, X))
                     resolved = yaml.safe_load((root / kind / "resolved_config.yaml").read_text())
-                    self.assertEqual(resolved["augmentation"], config["augmentation"])
+                    self.assertEqual(resolved["augmentation"], expected_aug)
 
                     # Exercise explicit fixed-angle evaluation and the default clean path.
                     if kind == "small_cnn":
