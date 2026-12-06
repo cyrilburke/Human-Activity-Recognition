@@ -3,6 +3,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -108,15 +109,18 @@ class TuneTests(unittest.TestCase):
     def test_search_space_depends_on_model(self):
         self.assertIn("model.kernel_size", tune.search_space("small_cnn"))
         self.assertIn("model.hidden_channels", tune.search_space("lstm_cnn"))
-        self.assertEqual(set(tune.search_space("lstm")), {"learning_rate", "weight_decay", "model.dropout"})
+        self.assertEqual(set(tune.search_space("lstm")), {
+            "learning_rate", "weight_decay", "model.dropout",
+            "model.hidden_channels", "model.num_layers", "batch_size",
+        })
 
     def test_trial_config_patches_nested_values_without_mutating_base(self):
         original = copy.deepcopy(self.base)
         params = tune.sample_params(FakeTrial(), tune.search_space("small_cnn"))
         config, run_name = tune.trial_config(self.base, params, self.root / "small_cnn_optuna_1", 7)
         self.assertEqual(self.base, original)
-        self.assertEqual(config["learning_rate"], 3e-3)
-        self.assertEqual(config["weight_decay"], 1e-3)
+        self.assertEqual(config["learning_rate"], 1e-2)
+        self.assertEqual(config["weight_decay"], 1e-2)
         self.assertEqual(config["model"], {"type": "small_cnn", "hidden_channels": 16,
                                            "kernel_size": 3, "dropout": 0.5})
         self.assertEqual(Path(config["output_dir"]), self.root / "small_cnn_optuna_1" / "trial_007")
@@ -160,12 +164,25 @@ class TuneTests(unittest.TestCase):
             f1, loss = next(scores)
             return {"best_validation": {"macro_f1": f1, "loss": loss, "accuracy": f1}}
 
-        with patch("src.tune.run_training", side_effect=fake_training):
+        @contextlib.contextmanager
+        def fake_tracking(*_args, **_kwargs):
+            run = MagicMock()
+            run.summary = {}
+            yield run
+
+        with patch("src.tune.run_training", side_effect=fake_training), \
+                patch("src.tune.tracking_run", fake_tracking):
             output = self.run_main("--n-trials", "3")
         self.assertEqual(len({config["output_dir"] for config, _ in calls}), 3)
         self.assertEqual([name for _, name in calls], [f"small_cnn_optuna_1/trial{n}" for n in range(3)])
         self.assertIn("Best trial: 2 | validation macro F1 0.9000", output)
         self.assertIn(str(self.root / "small_cnn_optuna_1" / "trial_002"), output)
+        self.assertIn("Logged Optuna settings before trials", output)
+        settings_path = self.root / "small_cnn_optuna_1" / "optuna_settings.json"
+        self.assertTrue(settings_path.exists())
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        self.assertEqual(settings["n_trials"], 3)
+        self.assertIn("search_space", settings)
 
 
 if __name__ == "__main__":

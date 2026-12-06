@@ -313,7 +313,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--checkpoint", default="outputs/small_cnn/best_model.pt")
+    parser.add_argument("--checkpoint", default="outputs/lstm_s2_t37_seed444/best_model.pt")
     parser.add_argument("--stride", type=int, default=50)
     args = parser.parse_args()
     if args.stride < 1 or not 1 <= args.port <= 65535:

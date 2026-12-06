@@ -1,9 +1,10 @@
 """Tune HAR hyperparameters with Optuna; trials maximize validation macro F1 via run_training."""
 import argparse
 import copy
+import json
 from pathlib import Path
 
-from src.train import load_config, next_grid_folder, run_training
+from src.train import load_config, next_grid_folder, run_training, tracking_run
 
 CNN_MODELS = {"small_cnn", "lstm_cnn", "cnn-lstm"}
 TRAINABLE_MODELS = CNN_MODELS | {"lstm"}
@@ -11,10 +12,14 @@ TRAINABLE_MODELS = CNN_MODELS | {"lstm"}
 
 def search_space(model_type):
     space = {
-        "learning_rate": {"type": "float", "low": 1e-4, "high": 3e-3, "log": True},
-        "weight_decay": {"type": "float", "low": 1e-6, "high": 1e-3, "log": True},
+        "learning_rate": {"type": "float", "low": 1e-5, "high": 1e-2, "log": True},
+        "weight_decay": {"type": "float", "low": 1e-6, "high": 1e-2, "log": True},
         "model.dropout": {"type": "float", "low": 0.0, "high": 0.5},
     }
+    if model_type == "lstm":
+        space["model.hidden_channels"] = {"type": "categorical", "choices": [32, 64, 128, 256]}
+        space["model.num_layers"] = {"type": "categorical", "choices": [1, 2, 3]}
+        space["batch_size"] = {"type": "categorical", "choices": [32, 64, 128]}
     if model_type in CNN_MODELS:
         space["model.hidden_channels"] = {"type": "categorical", "choices": [16, 32, 64]}
         space["model.kernel_size"] = {"type": "categorical", "choices": [3, 5, 9]}
@@ -77,9 +82,35 @@ def best_trial(study):
     return max(completed, key=lambda t: (t.value, -t.user_attrs.get("validation_loss", float("inf"))))
 
 
+def write_optuna_settings(study_dir, *, settings):
+    """Persist study settings / search space next to trial folders."""
+    study_dir = Path(study_dir)
+    study_dir.mkdir(parents=True, exist_ok=True)
+    path = study_dir / "optuna_settings.json"
+    path.write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def log_optuna_study_start(base_config, settings, study_dir):
+    """Log Optuna settings immediately before trials start (disk + W&B when enabled)."""
+    path = write_optuna_settings(study_dir, settings=settings)
+    print(f"Logged Optuna settings before trials: {path}", flush=True)
+    wb = dict(base_config.get("wandb") or {})
+    if not wb.get("enabled", False):
+        return path
+    wb = {**wb, "group": settings["study_name"]}
+    tracking_config = {**base_config, "wandb": wb}
+    run_name = f"{settings['study_name']}/settings"
+    with tracking_run(tracking_config, run_name, settings) as run:
+        if run is not None:
+            run.summary["optuna_phase"] = "pre_study"
+            run.summary["optuna_settings_path"] = str(path)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/small_cnn_rotation.yaml")
+    parser.add_argument("--config", default="configs/damian-lstm/path1/optuna/lstm_c2_optuna.yaml")
     parser.add_argument("--n-trials", type=int, default=20)
     parser.add_argument("--study-name", help="Default: fresh numbered name, or the config name with --storage")
     parser.add_argument("--storage", help="Optuna storage URL for resumable studies, e.g. sqlite:///optuna.db")
@@ -104,6 +135,27 @@ def main():
     if not args.storage and study_dir.exists():
         raise ValueError(f"{study_dir} already exists; choose another --study-name or resume with --storage")
     space = search_space(model_type)
+    sampler_seed = int(base.get("seed", 444))
+    settings = {
+        "kind": "single_model",
+        "study_name": study_name,
+        "base_config": str(Path(args.config)),
+        "model_type": model_type,
+        "n_trials": args.n_trials,
+        "storage": args.storage,
+        "study_dir": str(study_dir),
+        "objective": "validation_macro_f1",
+        "direction": "maximize",
+        "tie_break": "lowest_validation_loss",
+        "sampler": {"name": "TPESampler", "seed": sampler_seed},
+        "search_space": space,
+        "frozen_from_base": {
+            "epochs": base.get("epochs"),
+            "patience": base.get("patience"),
+            "seed": base.get("seed"),
+            "augmentation": base.get("augmentation"),
+        },
+    }
 
     print(f"Optuna study: {study_name}; {args.n_trials} trials; output: {study_dir}")
     print(f"Base config: {args.config} ({model_type}); storage: {args.storage or 'in-memory'}")
@@ -123,6 +175,8 @@ def main():
             "Optuna is not installed. Install requirements.txt with your training Python environment."
         ) from exc
 
+    log_optuna_study_start(base, settings, study_dir)
+
     def objective(trial):
         config, run_name = trial_config(base, sample_params(trial, space), study_dir, trial.number)
         print(f"\nTrial {trial.number}: {run_name}", flush=True)
@@ -133,7 +187,7 @@ def main():
 
     study = optuna.create_study(study_name=study_name, storage=args.storage, direction="maximize",
                                 load_if_exists=bool(args.storage),
-                                sampler=optuna.samplers.TPESampler(seed=int(base.get("seed", 444))))
+                                sampler=optuna.samplers.TPESampler(seed=sampler_seed))
     study.optimize(objective, n_trials=args.n_trials)
     winner = best_trial(study)
     if winner is None:

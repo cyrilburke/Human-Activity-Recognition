@@ -16,7 +16,7 @@ import torch
 from torch.utils.data import DataLoader
 import yaml
 
-from src.augmentation import RandomYZRotation, resolve_augmentation
+from src.augmentation import build_augmentation, resolve_augmentation
 from src.dataset import CHANNEL_NAMES, CHANNEL_UNITS, CLASS_NAMES, HARDataset
 from src.evaluate import evaluate
 from src.inference import choose_device
@@ -50,8 +50,19 @@ def expand_grid(config):
     grid_dir = next_grid_folder(config.get("output_dir", f"outputs/{config['model']['type']}"))
     model_keys = {"hidden_channels", "num_layers", "kernel_size", "dropout"}
     allowed = {"learning_rate", "weight_decay", "batch_size", "epochs", "patience",
-               "seed", "num_threads", "num_workers", "augmentation.rotation.enabled",
-               "augmentation.rotation.probability"} | {f"model.{key}" for key in model_keys}
+               "seed", "num_threads", "num_workers",
+               "augmentation.rotation.enabled", "augmentation.rotation.probability",
+               "augmentation.jitter.enabled", "augmentation.jitter.probability",
+               "augmentation.jitter.std",
+               "augmentation.scale.enabled", "augmentation.scale.probability",
+               "augmentation.scale.min_scale", "augmentation.scale.max_scale",
+               "augmentation.magnitude_warp.enabled", "augmentation.magnitude_warp.probability",
+               "augmentation.magnitude_warp.sigma", "augmentation.magnitude_warp.knots",
+               "augmentation.time_warp.enabled", "augmentation.time_warp.probability",
+               "augmentation.time_warp.sigma", "augmentation.time_warp.knots",
+               "augmentation.time_mask.enabled", "augmentation.time_mask.probability",
+               "augmentation.time_mask.max_width", "augmentation.time_mask.num_masks",
+               } | {f"model.{key}" for key in model_keys}
     paths = []
     for name in grid:
         canonical = f"model.{name}" if name in model_keys else name
@@ -141,9 +152,9 @@ def run_training(config, run_name=None):
     model_cfg = copy.deepcopy(config["model"])
     model_type = model_cfg["type"]
     augmentation = resolve_augmentation(config.get("augmentation"))
-    rotation = augmentation["rotation"]
-    if model_type == "majority" and rotation["enabled"]:
-        raise ValueError("Orientation augmentation applies to trainable models, not the majority baseline")
+    train_transform = build_augmentation(augmentation)
+    if model_type == "majority" and train_transform is not None:
+        raise ValueError("Augmentation applies to trainable models, not the majority baseline")
     batch_size = int(config.get("batch_size", 64))
     epochs = int(config.get("epochs", 20))
     patience = int(config.get("patience", 5))
@@ -154,8 +165,7 @@ def run_training(config, run_name=None):
     validation = HARDataset(config["data"]["validation_file"])
     validate_partitions(training, validation)
     mean, std = training.input_statistics()
-    if rotation["enabled"]:
-        training.transform = RandomYZRotation(probability=rotation["probability"])
+    training.transform = train_transform
     model_options = {key: value for key, value in model_cfg.items() if key != "type"}
     if model_type == "majority":
         model_options["majority_class"] = int(np.bincount(training.y, minlength=6).argmax())
@@ -340,7 +350,7 @@ def run_grid_search(config, *, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/small_cnn.yaml")
+    parser.add_argument("--config", default="configs/damian-lstm/path1/baseline/lstm.yaml")
     parser.add_argument("--dry-run", action="store_true", help="Preview a grid without training or writing files")
     args = parser.parse_args()
     config = load_config(args.config)
