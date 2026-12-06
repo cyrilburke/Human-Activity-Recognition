@@ -15,6 +15,7 @@ data/
 # Training artifacts and local experiment tracking
 outputs/
 wandb/
+optuna*.db
 optuna.db*
 
 # Files

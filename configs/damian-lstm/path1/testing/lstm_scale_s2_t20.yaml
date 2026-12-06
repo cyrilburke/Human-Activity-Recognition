@@ -1,0 +1,32 @@
+# Stage 2 finalist: Optuna trial 20 (scale alone). Multi-seed via runner overrides.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  group: lstm_scale_s2_t20
+model:
+  type: lstm
+  hidden_channels: 64
+  num_layers: 1
+  dropout: 0.12633680757577015
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_scale_s2_t20_seed444
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 128
+epochs: 20
+patience: 5
+learning_rate: 0.008501588944694147
+weight_decay: 3.767523982003376e-06
+run_name: lstm_scale_s2_t20_seed444
+augmentation:
+  scale:
+    enabled: true
+    probability: 0.5
+    min_scale: 0.9
+    max_scale: 1.1
+
+# Scale Optuna winner (trial 20: h64, L1, bs128).

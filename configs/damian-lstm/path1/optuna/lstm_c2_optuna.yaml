@@ -1,0 +1,36 @@
+# Optuna Stage 1 base: frozen C2 aug (scale + mag warp). Hparams sampled by src.tune.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+model:
+  type: lstm
+  hidden_channels: 32
+  num_layers: 1
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_recipe_c2
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_recipe_c2_optuna
+augmentation:
+  scale:
+    enabled: true
+    probability: 0.5
+    min_scale: 0.9
+    max_scale: 1.1
+  magnitude_warp:
+    enabled: true
+    probability: 0.5
+    sigma: 0.2
+    knots: 4
+
+# Optuna Stage 1 base on frozen C2; 40 trials, maximize val macro-F1.

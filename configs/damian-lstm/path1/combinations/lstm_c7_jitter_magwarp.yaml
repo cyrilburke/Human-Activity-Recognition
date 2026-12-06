@@ -1,0 +1,36 @@
+# C7 jitter + magnitude warp
+# Pair mix vs scale-alone bar (0.935). Same LSTM defaults as lstm.yaml.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+model:
+  type: lstm
+  hidden_channels: 32
+  num_layers: 1
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_c7_jitter_magwarp
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_c7_jitter_magwarp
+augmentation:
+  jitter:
+    enabled: true
+    probability: 0.5
+    std: 0.02
+  magnitude_warp:
+    enabled: true
+    probability: 0.5
+    sigma: 0.2
+    knots: 4
+
+# C7 jitter+magwarp: reject for the shortlist; solid but under the scale bar.

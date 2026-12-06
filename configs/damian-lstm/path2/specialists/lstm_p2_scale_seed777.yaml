@@ -1,0 +1,33 @@
+# Path 2 multi-seed specialist (scale, seed 777).
+# Same recipe as path1/singles; unique output_dir.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  group: lstm_p2_scale
+model:
+  type: lstm
+  hidden_channels: 32
+  num_layers: 1
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_p2_scale_seed777
+seed: 777
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_p2_scale_seed777
+augmentation:
+  scale:
+    enabled: true
+    probability: 0.5
+    min_scale: 0.9
+    max_scale: 1.1
+
+# Path 2 multi-seed specialist: scale at seed 777 (best stack-F1 seed with 444) (D29, D32).

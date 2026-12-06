@@ -1,0 +1,45 @@
+# Path 3 Optuna base: scale + magnitude warp specialists, val-weighted soft objective.
+# Shared LSTM hparams sampled by src.tune_ensemble; seed in {444, 777}.
+
+batch_size: 64
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+device: auto
+epochs: 20
+learning_rate: 0.001
+model:
+  dropout: 0.1
+  hidden_channels: 32
+  num_layers: 1
+  type: lstm
+num_threads: 4
+patience: 5
+seed: 444
+wandb:
+  enabled: true
+  log_artifacts: false
+  project: human-activity-recognition
+  group: lstm_p3_ens_scale_magwarp_weighted
+weight_decay: 0.0001
+output_dir: outputs/lstm_p3_recipe_scale_magwarp_weighted
+run_name: lstm_p3_recipe_scale_magwarp_weighted
+ensemble:
+  fusion: weighted
+  members:
+  - name: scale
+    augmentation:
+      scale:
+        enabled: true
+        probability: 0.5
+        min_scale: 0.9
+        max_scale: 1.1
+  - name: magnitude_warp
+    augmentation:
+      magnitude_warp:
+        enabled: true
+        probability: 0.5
+        sigma: 0.2
+        knots: 4
+
+# Path 3: scale+magwarp weighted objective; 40 trials; study lstm_p3_ens_scale_magwarp_weighted.

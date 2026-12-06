@@ -1,0 +1,33 @@
+# Path 2 multi-seed specialist (timemask, seed 777).
+# Same recipe as path1/singles; unique output_dir.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  group: lstm_p2_timemask
+model:
+  type: lstm
+  hidden_channels: 32
+  num_layers: 1
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_p2_timemask_seed777
+seed: 777
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_p2_timemask_seed777
+augmentation:
+  time_mask:
+    enabled: true
+    probability: 0.5
+    max_width: 12
+    num_masks: 2
+
+# Path 2 multi-seed specialist: time mask at seed 777 (best stack-F1 seed with 444) (D29, D32).

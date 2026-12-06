@@ -1,0 +1,45 @@
+# Path 3 Optuna base: magnitude warp + time mask specialists, soft-average objective.
+# Shared LSTM hparams sampled by src.tune_ensemble; seed in {444, 777}.
+
+batch_size: 64
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+device: auto
+epochs: 20
+learning_rate: 0.001
+model:
+  dropout: 0.1
+  hidden_channels: 32
+  num_layers: 1
+  type: lstm
+num_threads: 4
+patience: 5
+seed: 444
+wandb:
+  enabled: true
+  log_artifacts: false
+  project: human-activity-recognition
+  group: lstm_p3_ens_magwarp_timemask_soft
+weight_decay: 0.0001
+output_dir: outputs/lstm_p3_recipe_magwarp_timemask_soft
+run_name: lstm_p3_recipe_magwarp_timemask_soft
+ensemble:
+  fusion: soft
+  members:
+  - name: magnitude_warp
+    augmentation:
+      magnitude_warp:
+        enabled: true
+        probability: 0.5
+        sigma: 0.2
+        knots: 4
+  - name: time_mask
+    augmentation:
+      time_mask:
+        enabled: true
+        probability: 0.5
+        max_width: 12
+        num_masks: 2
+
+# Path 3: magwarp+timemask soft objective; 40 trials; study lstm_p3_ens_magwarp_timemask_soft.

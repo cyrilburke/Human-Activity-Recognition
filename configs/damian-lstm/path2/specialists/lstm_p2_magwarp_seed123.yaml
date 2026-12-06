@@ -1,0 +1,33 @@
+# Path 2 multi-seed specialist (magwarp, seed 123).
+# Same recipe as path1/singles; unique output_dir.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  group: lstm_p2_magwarp
+model:
+  type: lstm
+  hidden_channels: 32
+  num_layers: 1
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_p2_magwarp_seed123
+seed: 123
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.001
+weight_decay: 0.0001
+run_name: lstm_p2_magwarp_seed123
+augmentation:
+  magnitude_warp:
+    enabled: true
+    probability: 0.5
+    sigma: 0.2
+    knots: 4
+
+# Path 2 multi-seed specialist: magnitude warp at seed 123 for variance before Optuna (D29).

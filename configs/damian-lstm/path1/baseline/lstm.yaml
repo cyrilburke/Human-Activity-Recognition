@@ -1,8 +1,6 @@
 wandb:
   enabled: true
   project: human-activity-recognition
-  # entity: optional team/user
-  # mode: online | offline | disabled
 
 model:
   type: lstm
@@ -21,3 +19,5 @@ epochs: 20
 patience: 5
 learning_rate: 0.001
 weight_decay: 0.0001
+
+# A0 clean LSTM baseline; we kept these defaults for the whole aug ladder.

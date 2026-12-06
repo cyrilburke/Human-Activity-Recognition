@@ -1,0 +1,38 @@
+# Stage 2 finalist: Optuna trial 37 (C2 aug). 1-layer LSTM, small-data friendly.
+# Multi-seed: override seed / output_dir / run_name per retrain.
+
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  group: lstm_s2_t37
+model:
+  type: lstm
+  hidden_channels: 64
+  num_layers: 1
+  dropout: 0.2585532431164871
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_s2_t37_seed444
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 32
+epochs: 20
+patience: 5
+learning_rate: 0.0050945502567519745
+weight_decay: 3.126892676945689e-05
+run_name: lstm_s2_t37_seed444
+augmentation:
+  scale:
+    enabled: true
+    probability: 0.5
+    min_scale: 0.9
+    max_scale: 1.1
+  magnitude_warp:
+    enabled: true
+    probability: 0.5
+    sigma: 0.2
+    knots: 4
+
+# Stage 2 winner (trial 37: h64, L1, bs32); freeze one seed (444), skip seed ensemble.

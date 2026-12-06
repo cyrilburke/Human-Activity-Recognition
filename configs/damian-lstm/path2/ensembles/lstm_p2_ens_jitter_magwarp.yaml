@@ -1,0 +1,21 @@
+wandb:
+  enabled: false
+  project: human-activity-recognition
+  group: lstm_path2_ensembles
+data:
+  validation_file: data/processed/validation.npz
+output_dir: outputs/lstm_p2_ens_jitter_magwarp
+seed: 444
+device: auto
+run_name: lstm_p2_ens_jitter_magwarp
+ensemble:
+  members:
+  - name: jitter
+    checkpoint: outputs/lstm_jitter/best_model.pt
+  - name: magnitude_warp
+    checkpoint: outputs/lstm_magnitude_warp/best_model.pt
+  compose:
+    name: C7
+    macro_f1: 0.9158
+
+# Path 2 pair board only: jitter+magwarp measured, not a keeper (weaker ens F1) (D27, D28).
