@@ -343,7 +343,7 @@ def run_grid_search(config, *, dry_run=False):
     summary = save_summary("complete")
     print(f"\nWinner: {best_trial} | validation macro F1 {best_key[0]:.4f}")
     print(f"Ranked results: {grid_dir / 'leaderboard.csv'}")
-    print("Restart the live receiver to use this sweep's winner:")
+    print("Restart the live server to use this sweep's winner:")
     print(f'.\\.venv\\Scripts\\python.exe -m src.sensor_logger_live --checkpoint "{grid_dir / "best_model.pt"}" --port 8000')
     return summary
 

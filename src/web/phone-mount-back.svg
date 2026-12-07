@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 236" role="img" aria-labelledby="back-title">
+  <title id="back-title">Seen from behind the phone, a little left of the belly button: power button on top, cameras on your right, charger on your left, screen facing away from you.</title>
+  <style>
+    .label { font: 600 23px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #15302a; }
+    .note { font: 500 19px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #5a6d67; }
+    .lead { stroke: #15302a; stroke-width: 2; fill: none; stroke-linecap: round; }
+  </style>
+  <rect x="0" y="150" width="460" height="32" rx="6" fill="#262b2a"/>
+  <rect x="0" y="164" width="460" height="3" fill="#8b9692"/>
+  <rect x="112" y="68" width="222" height="122" rx="22" fill="#1f3d35"/>
+  <rect x="117" y="73" width="212" height="112" rx="18" fill="#2a4d44"/>
+  <rect x="262" y="60" width="44" height="10" rx="4" fill="#1f3d35"/>
+  <rect x="272" y="82" width="50" height="50" rx="13" fill="#1a332c"/>
+  <circle cx="286" cy="96" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <circle cx="286" cy="118" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <circle cx="308" cy="107" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <rect x="106" y="114" width="6" height="24" rx="3" fill="#0b1915"/>
+  <path class="lead" d="M284 56 L284 38"/>
+  <text class="label" x="284" y="28" text-anchor="middle">Power button up</text>
+  <path class="lead" d="M326 107 L346 107"/>
+  <text class="label" x="352" y="103">Cameras</text>
+  <text class="label" x="352" y="128">your right</text>
+  <text class="label" x="98" y="110" text-anchor="end">Charger</text>
+  <text class="label" x="98" y="135" text-anchor="end">your left</text>
+  <text class="note" x="223" y="222" text-anchor="middle">Screen facing away from you</text>
+</svg>

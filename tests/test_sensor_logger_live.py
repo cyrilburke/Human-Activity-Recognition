@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.sensor_logger_live import AlignedWindows, LiveReceiver, make_handler, parse_batch
+from src.sensor_logger_live import AlignedWindows, LiveServer, make_handler, parse_batch
 
 EPOCH = 1_790_000_000_000_000_000
 
@@ -78,8 +78,8 @@ class SensorLoggerTests(unittest.TestCase):
             parse_batch(message)
 
     def test_http_probe_prediction_dedup_and_sessions(self):
-        receiver = LiveReceiver(None)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(receiver))
+        live_server = LiveServer(None)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(live_server))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
@@ -108,6 +108,51 @@ class SensorLoggerTests(unittest.TestCase):
             response = connection.getresponse()
             self.assertEqual(response.status, 400)
             response.read()
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_soft_average_uses_both_specialists(self):
+        live_server = LiveServer([object(), object()])
+        probs = [
+            np.array([[0.8, 0.1, 0.05, 0.02, 0.02, 0.01]], dtype=np.float32),
+            np.array([[0.2, 0.1, 0.05, 0.02, 0.61, 0.02]], dtype=np.float32),
+        ]
+        with patch("src.inference.predict_probabilities", side_effect=probs) as predict:
+            scores = live_server.predict_window(np.zeros((1, 128, 9), dtype=np.float32))
+        self.assertEqual(predict.call_count, 2)
+        np.testing.assert_allclose(scores, (probs[0][0] + probs[1][0]) / 2.0, rtol=1e-6)
+        self.assertEqual(int(scores.argmax()), 0)  # Walking after soft average
+
+    def test_api_model_rejects_cnn_accepts_lstm(self):
+        live_server = LiveServer(None)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(live_server))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        try:
+            connection.request("GET", "/api/status")
+            status = json.loads(connection.getresponse().read())
+            self.assertEqual(status["active_model_id"], "lstm_soft")
+            self.assertEqual({m["id"] for m in status["available_models"]}, {"lstm_soft", "cnn"})
+            cnn = next(m for m in status["available_models"] if m["id"] == "cnn")
+            self.assertFalse(cnn["available"])
+
+            connection.request("POST", "/api/model", json.dumps({"id": "cnn"}),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            body = json.loads(response.read())
+            self.assertEqual(response.status, 400)
+            self.assertIn("Coming later", body["error"])
+
+            connection.request("POST", "/api/model", json.dumps({"id": "lstm_soft"}),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            body = json.loads(response.read())
+            self.assertEqual(response.status, 200)
+            self.assertEqual(body["active_model_id"], "lstm_soft")
         finally:
             connection.close()
             server.shutdown()

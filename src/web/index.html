@@ -1,22 +1,191 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Motion Lab · Live activity</title><link rel="stylesheet" href="/dashboard.css"><script src="/dashboard.js" defer></script></head>
-<body>
-<header><a class="brand" href="/">⌁ <span>Motion Lab</span></a><span class="project">EGR 444 / HUMAN ACTIVITY RECOGNITION</span><span id="connection" class="badge">Connecting…</span></header>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Lab: live activity</title>
+<link rel="stylesheet" href="/dashboard.css">
+<script src="/dashboard.js" defer></script>
+</head>
+<body class="phase-setup">
+<header class="site">
+  <a class="brand" href="/" aria-label="Motion Lab home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h5l3-8 5 15 4-11 3 4h6"/></svg>
+    <span>Motion Lab</span>
+  </a>
+  <span class="course">EGR 444, Human Activity Recognition</span>
+  <span id="connection" class="pill" role="status"><span class="dot" aria-hidden="true"></span><span id="connection-text">Connecting</span></span>
+  <button id="show-setup" class="button quiet" type="button" hidden>Setup guide</button>
+  <button id="back-live" class="button quiet" type="button" hidden>Back to live view</button>
+</header>
+
 <main>
-<div class="intro"><div><p class="eyebrow">FROM MOTION TO MEANING</p><h1>Your activity, live.</h1><p>Connect your phone. Start moving. See what the model recognizes.</p></div><a class="button secondary" href="#setup">Connection guide</a></div>
-<div class="layout">
-<aside class="card" id="setup"><p class="eyebrow">GET CONNECTED</p><h2>Link your phone</h2><p>Use <strong>Sensor Logger by Choi Tsz Hei</strong> on the same Wi-Fi as this computer.</p>
-<ol class="steps"><li><h3>Enable motion sensors</h3><p>Turn on Accelerometer, Gravity, and Gyroscope. Set each to <strong>50 Hz</strong> and turn <strong>Standardise Units &amp; Frames ON</strong>.</p></li><li><h3>Set up HTTP Push</h3><p>In the app settings, enable HTTP Push and paste this address.</p><label for="push-url">Computer’s network address</label><input id="push-url" spellcheck="false" aria-describedby="url-help"><datalist id="addresses"></datalist><button id="copy" class="button" type="button">Copy push URL</button><p id="url-help" class="small">Choose your Wi-Fi IPv4 address if your computer has multiple adapters.</p><p id="copy-result" role="status"></p></li><li><h3>Start recording</h3><p>Allow Local Network access, test pushing, then tap <strong>Start Recording</strong> in Sensor Logger. Keep the app open.</p></li></ol>
-<details><summary>Phone isn’t connecting?</summary><p>Open the push address with <code>/health</code> instead of <code>/data</code> in your phone’s browser. Check your Wi-Fi address, Python’s private-network firewall access, and iOS Local Network permission. Guest networks may block device connections.</p></details>
-</aside>
-<section class="monitor" aria-label="Live monitor">
-<div class="toolbar"><h2>Live monitor</h2><label>Recording <select id="session"><option value="">Waiting for a phone</option></select></label></div>
-<div id="notice" class="notice" role="status">Checking the receiver…</div>
-<article class="card activity"><div class="activity-top"><p class="eyebrow">CURRENT ACTIVITY</p><span id="stream-state" class="badge">Waiting</span></div><div class="activity-body"><div class="motion-mark" aria-hidden="true">⌁</div><div><h2 id="activity">Ready when you are</h2><p id="activity-detail">Your first classification will appear after a full window of motion.</p></div><div class="score"><strong id="score">—</strong><span>model score</span></div></div><div class="buffer-label"><span id="buffer-label">Waiting for sensor data</span><span>128 samples / 2.56 s</span></div><progress id="buffer" max="128" value="0" aria-label="Sensor window progress"></progress></article>
-<div class="stats"><div class="card"><span>Accelerometer</span><strong id="accel">— <small>Hz</small></strong></div><div class="card"><span>Gravity</span><strong id="gravity">— <small>Hz</small></strong></div><div class="card"><span>Gyroscope</span><strong id="gyro">— <small>Hz</small></strong></div></div>
-<div class="detail-grid"><article class="card"><h2>Activity scores</h2><p class="small">How the latest window compares across all six activities.</p><div id="probabilities"></div><p class="small footnote">Model scores are uncalibrated, not a measure of certainty.</p></article><article class="card"><h2>Recent predictions</h2><p class="small">Latest 30 predictions for this recording.</p><ol id="history" class="history"><li>No predictions yet.</li></ol></article></div>
-<div class="model-info"><span>MODEL <strong id="model">Loading…</strong></span><p>Prototype · Keep the phone near your waist in a consistent orientation. Live phone accuracy requires validation.</p></div>
-</section></div>
-<footer><span>Motion Lab</span><span>Cyril Burke &amp; Damian Lapena Vidal · University of Rhode Island</span></footer>
-</main></body></html>
+<p id="ended" class="notice ended" role="alert" hidden>This session ended. <a href="/">Open the site again</a> for a new link.</p>
+<section id="setup-stage" class="setup-stage" aria-labelledby="setup-title">
+  <div class="setup-intro">
+    <h1 id="setup-title">Connect your phone</h1>
+    <div class="roles" id="roles">
+      <p data-mode="laptop">Laptop runs the server and the model. Watch the live view here.</p>
+      <p data-mode="laptop">Phone streams its motion sensors from Sensor Logger over the same Wi-Fi.</p>
+      <p data-mode="hosted">Open this site on the laptop and follow the steps here. Your live view appears on this page.</p>
+      <p data-mode="hosted">On the phone, scan the QR code in step 3. It opens this same page, so you can get the app and copy your push URL there. Opening the site any other way gives a different push URL.</p>
+    </div>
+    <p id="device-hint" class="hint">This page opens the live view by itself once the phone is streaming.</p>
+  </div>
+
+  <ol class="steps">
+    <li>
+      <h2>Install Sensor Logger</h2>
+      <p>Get Sensor Logger by Choi Tsz Hei (not Sensor Zoo).<span data-mode="laptop"> Keep the phone on the same Wi-Fi as the laptop.</span></p>
+      <p class="store-links"><a class="button secondary" href="https://apps.apple.com/us/app/sensor-logger/id1531582925" target="_blank" rel="noopener noreferrer">App Store</a><a class="button secondary" href="https://play.google.com/store/apps/details?id=com.kelvin.sensorapp" target="_blank" rel="noopener noreferrer">Google Play</a></p>
+    </li>
+    <li>
+      <h2>Open Sensor Logger</h2>
+      <p>On the Logger screen, switch on Accelerometer, Gravity and Gyroscope. Leave every other sensor off.</p>
+    </li>
+    <li>
+      <h2>Change three settings</h2>
+      <p>Open Settings (gear icon, bottom left) and set:</p>
+      <ul class="checklist">
+        <li>Data Streaming → HTTP Push: Enable HTTP Push and paste the push URL below.</li>
+        <li>Standardisation → Standardise Units &amp; Frames: Turn ON.</li>
+        <li>Sampling Frequencies → Accelerometer, Gravity, Gyroscope, Compass, Orientation &amp; Magnetometer: Choose Custom, tap Change, set Frequency to 50 Hz, then Done.</li>
+      </ul>
+      <div class="copy-field">
+        <label for="push-url">Push URL</label>
+        <div class="copy-row"><input id="push-url" spellcheck="false" autocomplete="off" aria-describedby="url-help"><button id="copy" class="button" type="button">Copy</button></div>
+        <datalist id="addresses"></datalist>
+        <p id="copy-result" class="hint" role="status"></p>
+        <p id="url-help" class="hint" data-mode="laptop">It must use the laptop’s Wi-Fi address and end with <code>/data</code>.</p>
+        <p class="hint" data-mode="hosted">This link is yours. Anyone with it can see your live view.</p>
+        <figure id="qr-wrap" class="qr" hidden>
+          <img id="qr" width="148" height="148" alt="QR code that opens this page on your phone">
+          <figcaption>Scan with your phone to copy your push URL there.</figcaption>
+        </figure>
+      </div>
+    </li>
+    <li>
+      <h2>Start recording</h2>
+      <p>Back on the Logger screen, tap Start Recording<span data-mode="laptop"> and allow Local Network access if asked</span>. Keep Sensor Logger open. The screen does not need to be on; turning it off is suggested.</p>
+    </li>
+    <li>
+      <h2>Wear it at your waist</h2>
+      <ul class="checklist">
+        <li>Put the phone sideways in a running belt at the front of your waist, a little left of your belly button. Not on your hip.</li>
+        <li>Screen facing away from you, cameras on your right.</li>
+        <li>Keep it there for the whole demo.</li>
+        <li>When the live view appears, stand still and press the Calibrate while standing button.</li>
+      </ul>
+      <p>No running belt? For a quick try, hold it the same way with both hands against your waist.</p>
+      <figure class="mount-figure" id="mount-guide">
+        <picture>
+          <source media="(max-width: 640px)" srcset="/phone-mount-back.svg" width="460" height="236">
+          <img src="/phone-mount.svg" width="820" height="300" alt="A person seen from the front with the phone sideways in a belt, just to their left of the belly button. The back of the phone as you see it: power button on top, cameras on your right, charger on your left.">
+        </picture>
+      </figure>
+    </li>
+  </ol>
+
+  <div class="more">
+    <details data-mode="laptop">
+      <summary>Open this page on your phone</summary>
+      <p>Handy for tapping the App Store or Google Play link and copying the push URL right on the phone. Watch the live view on the laptop, so Sensor Logger can stay open on the phone.</p>
+      <div class="ip-panel">
+        <label for="wifi-ip">Laptop Wi-Fi IP</label>
+        <input id="wifi-ip" readonly spellcheck="false" value="Detecting">
+        <label for="phone-page-url">Phone page URL</label>
+        <div class="copy-row"><input id="phone-page-url" readonly spellcheck="false" value="Detecting"><button id="copy-phone-page" class="button secondary" type="button">Copy</button></div>
+        <p id="ip-help" class="hint">Open this address in the phone’s browser.</p>
+        <p id="phone-page-copy-result" class="hint" role="status"></p>
+      </div>
+    </details>
+    <details>
+      <summary>Phone not connecting?</summary>
+      <ul class="checklist">
+        <li data-mode="laptop">In the phone’s browser, open the push URL with <code>/health</code> in place of <code>/data</code>. A ready message means the network is fine.</li>
+        <li data-mode="laptop">Same Wi-Fi on both devices, and not a guest network.</li>
+        <li data-mode="laptop">macOS firewall allows incoming connections for Python.</li>
+        <li data-mode="laptop">On iPhone, Sensor Logger has Local Network permission.</li>
+        <li data-mode="hosted">Check the push URL in Sensor Logger matches the one above exactly, including the code at the end.</li>
+        <li data-mode="hosted">HTTP Push is enabled and Start Recording is running.</li>
+        <li class="feedback-item" hidden>Still stuck? <a class="feedback-link" target="_blank" rel="noopener noreferrer">Report an issue</a>.</li>
+      </ul>
+    </details>
+    <details data-mode="laptop">
+      <summary>Restart the server on the laptop</summary>
+      <p>From the project folder, run <code>.venv/bin/python -m src.sensor_logger_live --port 8000</code> and leave the terminal open. Then reload this page.</p>
+    </details>
+  </div>
+</section>
+
+<section id="live-stage" class="live-stage" aria-label="Live activity" hidden>
+  <div class="model-row">
+    <p>Model</p>
+    <div id="model-toggle" class="model-toggle" role="group" aria-label="Model selection"></div>
+    <p id="model-hint" class="hint" role="status"></p>
+  </div>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <div class="live-top">
+    <article id="hero" class="hero">
+      <p class="hero-label">Right now</p>
+      <h1 id="activity" aria-live="polite">Waiting for motion</h1>
+      <p id="activity-detail">The first label appears after 2.56 s of motion.</p>
+      <div id="buffer-wrap" class="buffer">
+        <progress id="buffer" max="128" value="0" aria-label="First window filling"></progress>
+        <span id="buffer-label">0 of 128 samples</span>
+      </div>
+    </article>
+
+    <aside class="card phone-card" id="mount-live" aria-labelledby="phone-title">
+      <h2 id="phone-title">Phone at your waist, a little left of center</h2>
+      <img src="/phone-mount-back.svg" width="460" height="236" alt="Front of the waist, a little left of the belly button. Seen from behind the phone: power button up, cameras on your right, charger on your left, screen facing away from you.">
+      <p id="mount-check" class="check" role="status"><span class="dot" aria-hidden="true"></span><span id="mount-text">Waiting for motion data.</span></p>
+      <div class="calibrate">
+        <button id="calibrate" class="button" type="button">Calibrate while standing</button>
+        <p id="calibration-status" class="hint" role="status">Stand still with the phone at your waist, then press. It helps the model tell sitting from standing.</p>
+      </div>
+      <p id="sensor-rates" class="hint">Sensors: waiting</p>
+      <label id="session-wrap" class="session" hidden>Recording <select id="session"></select></label>
+    </aside>
+  </div>
+
+  <section class="card timeline-card" aria-labelledby="timeline-title">
+    <div class="card-head">
+      <h2 id="timeline-title">Last 20 seconds</h2>
+      <p class="legend"><span class="legend-item"><span class="key agree" aria-hidden="true"></span>Window agreed with the shown label</span><span class="legend-item"><span class="key overruled" aria-hidden="true"></span>Window filtered out</span></p>
+    </div>
+    <div class="timeline" id="timeline">
+      <span class="row-name">Shown</span><div id="shown-row" class="lane"></div>
+      <span class="row-name">Model</span><div id="model-row" class="lane"></div>
+      <span></span><div class="axis"><span>20 s ago</span><span>now</span></div>
+    </div>
+    <p id="timeline-empty" class="hint">Fills in as windows arrive, one every 0.5 s.</p>
+  </section>
+
+  <div class="live-bottom">
+    <section class="card" aria-labelledby="scores-title">
+      <h2 id="scores-title">Model scores, newest window</h2>
+      <div id="probabilities" class="bars"></div>
+      <p class="hint">Raw scores before any smoothing.</p>
+    </section>
+    <section class="card" aria-labelledby="pipeline-title">
+      <h2 id="pipeline-title">How the label is decided</h2>
+      <ol class="pipeline">
+        <li><strong>Line up the axes.</strong> The phone’s axes are rotated to match the phone the model was trained with. <span id="pipeline-calibration">Calibration fine-tunes the tilt.</span></li>
+        <li><strong>Score.</strong> Every <span data-fill="hop">0.5 s</span> the model scores the newest 2.56 s of motion.</li>
+        <li><strong>Vote.</strong> The label is what most of the last <span data-fill="vote">4 windows (2 s)</span> say.</li>
+        <li><strong>Wait.</strong> A new label must win for <span data-fill="dwell">1 s</span> before it replaces the old one.</li>
+        <li><strong>Rest check.</strong> A flat, perfectly still phone shows Phone at rest, not Lying down.</li>
+      </ol>
+    </section>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <span>Motion Lab</span>
+  <a id="feedback" class="feedback-link" target="_blank" rel="noopener noreferrer" hidden>Report an issue</a>
+  <span>Cyril Burke and Damian Lapena Vidal, University of Rhode Island</span>
+</footer>
+</body>
+</html>
