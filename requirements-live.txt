@@ -1,0 +1,5 @@
+# Live server only (hosted container). PyTorch is installed separately from
+# PyTorch's CPU-only index; see Dockerfile.
+numpy==2.5.5
+PyYAML==6.0.4
+segno==1.6.6

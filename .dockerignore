@@ -1,0 +1,14 @@
+.venv/
+venv/
+.git/
+data/
+outputs/
+wandb/
+notebooks/
+tests/
+*.db
+__pycache__/
+*.py[cod]
+*.md
+.ipynb_checkpoints/
+.superpowers/

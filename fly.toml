@@ -1,0 +1,32 @@
+# Hosted live demo: one always-on machine, so every room lives in one process.
+# fly.toml cannot pin the machine count. Always deploy with `fly deploy --ha=false`;
+# if `fly status` ever shows two machines, run `fly scale count 1`.
+# Deploying restarts the machine and ends every room: never deploy during a demo.
+app = "motion-lab"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PUBLIC_URL = "https://motion-lab.fly.dev"
+  # Google Form for "Report an issue" (footer and "Phone not connecting?"). Empty = no link.
+  FEEDBACK_URL = "https://docs.google.com/forms/d/e/1FAIpQLSfKh9uD_QxmlkSlJ-HcFglzYM1Iyz0meoNY4T1LWKkvV_XPXQ/viewform"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
