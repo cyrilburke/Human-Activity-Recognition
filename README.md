@@ -312,3 +312,47 @@ References: [HTTP Push protocol](https://github.com/tszheichoi/awesome-sensor-lo
 
 - [Experiment log](experiment_log.md)
 - Final deadline: December 10, 2026
+
+---
+
+## Notes for the final rewrite
+
+Added 2026-12-06. Items in this README that are wrong, stale, or missing, to fix when the project is rewritten. Nothing above has been changed for these yet.
+
+**Broken or outdated paths**
+
+- `Notebooks/cyril-EDA.ipynb` is not in the repo. The folder is `notebooks/` (lowercase) and only `EDA.ipynb` is tracked.
+- Config paths moved. `configs/majority.yaml`, `configs/lstm.yaml`, `configs/lstm_cnn.yaml`, and `configs/small_cnn*.yaml` are now under `configs/cnn/`, `configs/lstm-cnn/`, and `configs/damian-lstm/`. The majority baseline config no longer exists.
+- Output paths like `outputs/small_cnn/best_model.pt` are examples from earlier runs; check they still exist before relying on them.
+- `experiment_log.md` is linked, but `lstm_log.md` (LSTM experiment history) is not.
+
+**Platform**
+
+- Every command is PowerShell-only. macOS (`.venv/bin/python`, `python3 -m venv`, `ipconfig getifaddr en0`) is missing.
+- Setup does not state a Python version. The hosted server uses Python 3.12.
+- The phone steps cover iPhone only (Local Network permission, iOS settings). Android is not covered.
+
+**Live demo: now out of date**
+
+- The hosted site at motion-lab.fly.dev exists and is public. The text calls the server a "trusted local-network prototype" and says not to expose its port. That is still true for the laptop server only. The hosted section is missing entirely.
+- The default live model is the soft-average LSTM pair (`configs/damian-lstm/live/lstm_finalist_soft.yaml`), not the `small_cnn` checkpoint used in the example commands.
+- The dashboard description ("all six model scores", "latest 30 predictions") predates the current page: the 20-second strip, raw score bars, mount check, rest check, calibration button, and the room system.
+- Timing is out of date. Scoring is every 0.5 s (stride 25), with a 2 s majority vote and a 1 s switch delay. The text says a stride of 50 and results about once per second.
+- The setup steps predate the current flow: one pass in Settings, the QR code on the hosted page, and the mount and calibration guidance.
+- The "Standardisation" and "Tap to Test Pushing" steps may have changed in the Sensor Logger app. Verify on a phone before the final version.
+- The live pipeline's post-processing (vote, dwell, rest check, axis remap for the belt mount, calibration) is described only in `demo_log.md`. The README should link there, not repeat it.
+
+**Terminology**
+
+- The README used "receiver" for the program that takes phone data and runs the model. The code, dashboard, and this log now call it the "server". The original wording was restored on 2026-12-06 for the rewrite, so decide which term to keep and make the README, dashboard, and code match.
+
+**Missing overall**
+
+- No section on deployment (`fly deploy --ha=false`, the restart-ends-rooms warning, `Dockerfile`, `fly.toml`, `requirements-live.txt`, `models/live/`).
+- `requirements.txt` now includes `segno` (QR code). The README does not mention it.
+- The phone-placement guidance (belt front, left of belly button, screen out) is missing from the README.
+
+**Unverified claims to recheck**
+
+- "Windows with gaps over 100 ms discarded" and the 128-sample window size in the adapter notes. Confirm against `src/sensor_logger_live.py`.
+- Dataset counts (5,667 / 1,685 / 2,947 windows). Confirm against a fresh `src.prepare_data` run.
