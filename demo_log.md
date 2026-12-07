@@ -128,4 +128,4 @@ In the no-remap row, 45% of standing windows read as Sitting, which is what I sa
 - **Real-phone test:** the app was tested on my laptop/phone and worked accurately without issues.
 - **Pending:** add the CNN and test app again.
 
-> **Website (live demo):** [https://motion-lab.fly.devm](https://motion-lab.fly.dev)
+> **Website (live demo):** [https://motion-lab.fly.dev](https://motion-lab.fly.dev)
