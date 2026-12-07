@@ -118,7 +118,7 @@ class AugmentationTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "configs"
         # Tracked YAML configs are under configs/damian-lstm/ (LSTM track).
         baseline = yaml.safe_load((root / "damian-lstm" / "path1" / "baseline" / "lstm.yaml").read_text())
-        augmented = yaml.safe_load((root / "damian-lstm" / "path1" / "singles" / "lstm_rotation.yaml").read_text())
+        augmented = yaml.safe_load((root / "damian-lstm" / "path1" / "individual-aug" / "lstm_rotation.yaml").read_text())
         self.assertNotEqual(baseline["output_dir"], augmented["output_dir"])
         self.assertEqual(augmented["data"], baseline["data"])
         self.assertEqual(augmented["model"]["type"], baseline["model"]["type"])
