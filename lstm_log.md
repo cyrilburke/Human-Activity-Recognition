@@ -221,7 +221,7 @@ Retrained C2 and scale-alone finalists with seeds 444, 123, and 777.
 
 ---
 
-## 2026-12-05 - Should we average several seeds? (Path 1)
+## 2026-12-05 - Should I average several seeds? (Path 1)
 
 Question: freeze one seed, or average three?
 
