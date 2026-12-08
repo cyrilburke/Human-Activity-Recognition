@@ -344,7 +344,9 @@ def run_grid_search(config, *, dry_run=False):
     print(f"\nWinner: {best_trial} | validation macro F1 {best_key[0]:.4f}")
     print(f"Ranked results: {grid_dir / 'leaderboard.csv'}")
     print("Restart the live server to use this sweep's winner:")
-    print(f'.\\.venv\\Scripts\\python.exe -m src.sensor_logger_live --checkpoint "{grid_dir / "best_model.pt"}" --port 8000')
+    checkpoint = grid_dir / "best_model.pt"
+    print(f'Windows: .\\.venv\\Scripts\\python.exe -m src.sensor_logger_live --checkpoint "{checkpoint}" --port 8000')
+    print(f'macOS / Linux: .venv/bin/python -m src.sensor_logger_live --checkpoint "{checkpoint}" --port 8000')
     return summary
 
 
