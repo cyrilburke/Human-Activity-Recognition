@@ -1,8 +1,10 @@
 """W&B tracking (offline via a fake module) and Optuna trial configuration."""
 import contextlib
 import copy
+import gc
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -22,6 +24,8 @@ OUTPUT_FILES = ("best_model.pt", "history.json", "metrics.json", "resolved_confi
 class TrackingTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(2)
+        # Initialize lazy PyTorch modules before patch.dict restores sys.modules.
+        torch.manual_seed(444)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -98,10 +102,13 @@ class TuneTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        self.addCleanup(gc.collect)
         self.root = Path(self.temp.name)
+        for name in ("train", "validation"):
+            (self.root / f"{name}.npz").write_bytes(name.encode())
         self.base = {"model": {"type": "small_cnn", "hidden_channels": 32, "kernel_size": 5, "dropout": 0.1},
-                     "data": {"train_file": "data/processed/train.npz",
-                              "validation_file": "data/processed/validation.npz"},
+                     "data": {"train_file": str(self.root / "train.npz"),
+                              "validation_file": str(self.root / "validation.npz")},
                      "output_dir": str(self.root / "small_cnn"), "learning_rate": 0.001,
                      "wandb": {"enabled": True, "project": "har"}}
 
@@ -166,6 +173,136 @@ class TuneTests(unittest.TestCase):
         self.assertEqual([name for _, name in calls], [f"small_cnn_optuna_1/trial{n}" for n in range(3)])
         self.assertIn("Best trial: 2 | validation macro F1 0.9000", output)
         self.assertIn(str(self.root / "small_cnn_optuna_1" / "trial_002"), output)
+
+    def persistent_run(self, database="study.db", trials=1):
+        import optuna
+
+        storage_url = f"sqlite:///{(self.root / database).as_posix()}"
+        storage = optuna.storages.RDBStorage(storage_url)
+        original_create_study = optuna.create_study
+
+        def create_with_storage(*args, **kwargs):
+            kwargs["storage"] = storage
+            return original_create_study(*args, **kwargs)
+
+        try:
+            with patch(
+                "optuna.create_study",
+                side_effect=create_with_storage,
+            ):
+                return self.run_main(
+                    "--n-trials",
+                    str(trials),
+                    "--study-name",
+                    "experiment",
+                    "--storage",
+                    storage_url,
+                )
+        finally:
+            storage.remove_session()
+            storage.engine.dispose()
+
+    @staticmethod
+    def fake_training(config, run_name):
+        (Path(config["output_dir"]) / "best_model.pt").write_bytes(b"original checkpoint")
+        return {"best_validation": {"macro_f1": 0.8, "loss": 0.3}}
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_resume_adds_trials_and_allows_tracking_changes(self):
+        with patch("src.tune.run_training", side_effect=self.fake_training) as train:
+            self.persistent_run()
+            self.base["wandb"] = {"enabled": False}
+            self.base["run_name"] = "different display name"
+            self.persistent_run(trials=2)
+        self.assertEqual(train.call_count, 3)
+        folder = self.root / "experiment"
+        for number in range(3):
+            self.assertEqual((folder / f"trial_{number:03d}" / "best_model.pt").read_bytes(),
+                             b"original checkpoint")
+        self.assertTrue((folder / "study_manifest.json").is_file())
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_new_database_cannot_reuse_outputs(self):
+        with patch("src.tune.run_training", side_effect=self.fake_training):
+            self.persistent_run()
+        with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "unverified"):
+            self.persistent_run(database="other.db")
+        train.assert_not_called()
+        self.assertEqual((self.root / "experiment/trial_000/best_model.pt").read_bytes(),
+                         b"original checkpoint")
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_resume_rejects_changed_experiment_before_training(self):
+        with patch("src.tune.run_training", side_effect=self.fake_training):
+            self.persistent_run()
+        original = copy.deepcopy(self.base)
+        changes = [{"augmentation": {"rotation": {"enabled": True, "probability": 0.5}}},
+                   {"epochs": 50}, {"model": {"type": "lstm", "hidden_channels": 32}}]
+        for change in changes:
+            with self.subTest(change=change):
+                self.base = {**copy.deepcopy(original), **change}
+                with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "changed"):
+                    self.persistent_run()
+                train.assert_not_called()
+        self.base = original
+        for name in ("train", "validation"):
+            with self.subTest(data=name):
+                path = self.root / f"{name}.npz"
+                path.write_bytes(b"different contents at the same path")
+                with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "changed"):
+                    self.persistent_run()
+                train.assert_not_called()
+                path.write_bytes(name.encode())
+        space = tune.search_space("small_cnn")
+        space["model.kernel_size"]["choices"] = [3, 5]
+        with patch("src.tune.search_space", return_value=space), \
+                patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "changed"):
+            self.persistent_run()
+        train.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_existing_trial_folder_is_never_overwritten(self):
+        with patch("src.tune.run_training", side_effect=self.fake_training):
+            self.persistent_run()
+        folder = self.root / "experiment/trial_001"
+        folder.mkdir()
+        checkpoint = folder / "best_model.pt"
+        checkpoint.write_bytes(b"keep this checkpoint")
+        with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "refusing to overwrite"):
+            self.persistent_run()
+        train.assert_not_called()
+        self.assertEqual(checkpoint.read_bytes(), b"keep this checkpoint")
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_missing_or_mismatched_manifest_blocks_resume(self):
+        with patch("src.tune.run_training", side_effect=self.fake_training):
+            self.persistent_run()
+        path = self.root / "experiment/study_manifest.json"
+        saved = json.loads(path.read_text())
+        saved["study_id"] = "a different study"
+        path.write_text(json.dumps(saved))
+        with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "does not match"):
+            self.persistent_run()
+        train.assert_not_called()
+        path.unlink()
+        with patch("src.tune.run_training") as train, self.assertRaisesRegex(ValueError, "missing"):
+            self.persistent_run()
+        train.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("optuna"), "optuna not installed")
+    def test_legacy_study_and_recreated_database_are_not_adopted(self):
+        import optuna
+        study = optuna.create_study(study_name="legacy", direction="maximize")
+        study.add_trial(optuna.trial.create_trial(value=0.8))
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            tune.prepare_study(study, self.root / "legacy", None, {})
+        with patch("src.tune.run_training", side_effect=self.fake_training):
+            self.persistent_run()
+        recreated = optuna.create_study(study_name="experiment", direction="maximize")
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            tune.prepare_study(recreated, self.root / "experiment",
+                               f"sqlite:///{(self.root / 'study.db').as_posix()}",
+                               tune.experiment_signature(self.base, tune.search_space("small_cnn")))
 
 
 if __name__ == "__main__":

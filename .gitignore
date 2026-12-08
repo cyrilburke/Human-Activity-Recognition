@@ -16,6 +16,9 @@ data/
 outputs/
 wandb/
 optuna.db*
+mlruns/
+mlartifacts/
+mlflow.db*
 
 # Files
 /PROJECT_TIMELINE.md

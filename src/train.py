@@ -16,7 +16,7 @@ import torch
 from torch.utils.data import DataLoader
 import yaml
 
-from src.augmentation import RandomYZRotation, resolve_augmentation
+from src.augmentation import RandomGaussianNoise, RandomYZRotation, TrainingAugmentation, resolve_augmentation
 from src.dataset import CHANNEL_NAMES, CHANNEL_UNITS, CLASS_NAMES, HARDataset
 from src.evaluate import evaluate
 from src.inference import choose_device
@@ -142,8 +142,15 @@ def run_training(config, run_name=None):
     model_type = model_cfg["type"]
     augmentation = resolve_augmentation(config.get("augmentation"))
     rotation = augmentation["rotation"]
-    if model_type == "majority" and rotation["enabled"]:
-        raise ValueError("Orientation augmentation applies to trainable models, not the majority baseline")
+    noise = augmentation["noise"]
+
+    if model_type == "majority" and (
+        rotation["enabled"] or noise["enabled"]
+    ):
+        raise ValueError(
+            "Data augmentation applies to trainable models, "
+            "not the majority baseline"
+        )
     batch_size = int(config.get("batch_size", 64))
     epochs = int(config.get("epochs", 20))
     patience = int(config.get("patience", 5))
@@ -154,8 +161,35 @@ def run_training(config, run_name=None):
     validation = HARDataset(config["data"]["validation_file"])
     validate_partitions(training, validation)
     mean, std = training.input_statistics()
+
+    rotation_transform = None
     if rotation["enabled"]:
-        training.transform = RandomYZRotation(probability=rotation["probability"])
+        rotation_transform = RandomYZRotation(
+            probability=rotation["probability"],
+            angle_jitter_degrees=rotation["angle_jitter_degrees"],
+        )
+
+    noise_transform = None
+    if noise["enabled"]:
+        # Compute actual signal variation from training data only.
+        # Do not use normalization's replacement value for constant channels.
+        raw_training_std = training.X.std(
+            axis=(0, 1),
+            dtype=np.float64,
+        ).astype(np.float32)
+
+        noise_transform = RandomGaussianNoise(
+            training_std=raw_training_std,
+            probability=noise["probability"],
+            std_ratio=noise["std_ratio"],
+        )
+
+    if rotation_transform is not None or noise_transform is not None:
+        training.transform = TrainingAugmentation(
+            rotation=rotation_transform,
+            noise=noise_transform,
+        )
+
     model_options = {key: value for key, value in model_cfg.items() if key != "type"}
     if model_type == "majority":
         model_options["majority_class"] = int(np.bincount(training.y, minlength=6).argmax())

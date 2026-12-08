@@ -12,7 +12,14 @@ import torch
 from torch.utils.data import DataLoader
 import yaml
 
-from src.augmentation import RandomYZRotation, resolve_augmentation, rotate_yz_window
+from src.augmentation import (
+    RandomGaussianNoise,
+    RandomYZRotation,
+    TrainingAugmentation,
+    resolve_augmentation,
+    rotate_yz_degrees,
+    rotate_yz_window,
+)
 from src.dataset import HARDataset
 from src.evaluate import evaluate, main as evaluate_main
 from src.inference import load_model, predict_probabilities
@@ -23,6 +30,86 @@ class AugmentationTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(2)
         self.x = torch.arange(128 * 9, dtype=torch.float32).reshape(128, 9) + 1
+
+    def test_noise_scales_and_preserves_implied_gravity(self):
+        x = torch.zeros((128, 9), dtype=torch.float32)
+        x[:, 0] = 9.80665
+        original = x.clone()
+
+        transform = RandomGaussianNoise(
+            training_std=list(range(1, 10)),
+            probability=1.0,
+            std_ratio=0.005,
+        )
+
+        # Make noise deterministic to check the exact scaling.
+        with patch(
+            "src.augmentation.torch.randn",
+            return_value=torch.ones((128, 3)),
+        ):
+            actual = transform(x)
+
+        expected = original.clone()
+        acceleration_noise = torch.tensor([0.020, 0.025, 0.030])
+        gyroscope_noise = torch.tensor([0.035, 0.040, 0.045])
+
+        expected[:, 0:3] += acceleration_noise
+        expected[:, 3:6] += acceleration_noise
+        expected[:, 6:9] += gyroscope_noise
+
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(x, original)
+        torch.testing.assert_close(
+            actual[:, 0:3] - actual[:, 3:6],
+            original[:, 0:3] - original[:, 3:6],
+            rtol=1e-5,
+            atol=1e-6,
+        )
+
+    def test_noise_repeatability_and_disabled_behavior(self):
+        transform = RandomGaussianNoise(
+            training_std=[1.0] * 9,
+            probability=1.0,
+            std_ratio=0.005,
+        )
+
+        torch.manual_seed(444)
+        first = transform(self.x)
+        torch.manual_seed(444)
+        second = transform(self.x)
+
+        torch.testing.assert_close(first, second)
+        self.assertFalse(torch.equal(first, self.x))
+
+        for probability, ratio in ((0.0, 0.005), (1.0, 0.0)):
+            disabled = RandomGaussianNoise(
+                [1.0] * 9,
+                probability=probability,
+                std_ratio=ratio,
+            )
+            state = torch.random.get_rng_state().clone()
+            torch.testing.assert_close(disabled(self.x), self.x)
+            torch.testing.assert_close(torch.random.get_rng_state(), state)
+
+    def test_noise_configuration_validation(self):
+        self.assertFalse(resolve_augmentation()["noise"]["enabled"])
+
+        invalid = (
+            {"enabled": "true"},
+            {"probability": -0.1},
+            {"probability": 1.1},
+            {"probability": True},
+            {"std_ratio": -0.1},
+            {"std_ratio": "0.005"},
+            {"std_ratio": float("nan")},
+            {"std_ratio": float("inf")},
+            {"unknown_setting": 1},
+        )
+
+        for settings in invalid:
+            with self.subTest(settings=settings):
+                with self.assertRaises(ValueError):
+                    resolve_augmentation({"noise": settings})
 
     def test_exact_axis_mapping_for_every_sensor_and_timestep(self):
         original = self.x.clone()
@@ -51,6 +138,95 @@ class AugmentationTests(unittest.TestCase):
             torch.testing.assert_close(result.reshape(128, 3, 3).square().sum(-1),
                                        self.x.reshape(128, 3, 3).square().sum(-1))
             torch.testing.assert_close(rotate_yz_window(result, (-turns) % 4), self.x)
+
+
+    def test_arbitrary_angle_preserves_geometry_and_source(self):
+        original = self.x.clone()
+        actual = rotate_yz_degrees(self.x, 10.0)
+
+        before = original.reshape(128, 3, 3)
+        after = actual.reshape(128, 3, 3)
+
+        # The source and all x-axis values must remain unchanged.
+        torch.testing.assert_close(self.x, original)
+        self.assertTrue(torch.equal(after[..., 0], before[..., 0]))
+
+        # Rotation preserves each vector's squared magnitude.
+        torch.testing.assert_close(
+            after.square().sum(-1),
+            before.square().sum(-1),
+            rtol=1e-5,
+            atol=1e-5,
+        )
+
+        # Applying the inverse should recover the original.
+        recovered = rotate_yz_degrees(actual, -10.0)
+        torch.testing.assert_close(
+            recovered, original, rtol=1e-5, atol=1e-5
+        )
+
+        # The general-angle formula must agree with the existing mapping.
+        torch.testing.assert_close(
+            rotate_yz_degrees(self.x, 90.0),
+            rotate_yz_window(self.x, 1),
+        )
+
+    def test_jitter_uses_one_offset_and_is_repeatable(self):
+        transform = RandomYZRotation(
+            probability=1.0,
+            angle_jitter_degrees=10.0,
+        )
+
+        # Force a 90-degree base and a +5-degree offset:
+        # (2 * 0.75 - 1) * 10 = 5.
+        with patch(
+            "src.augmentation.torch.randint",
+            return_value=torch.tensor(1),
+        ), patch(
+            "src.augmentation.torch.rand",
+            return_value=torch.tensor(0.75),
+        ):
+            actual = transform(self.x)
+
+        torch.testing.assert_close(
+            actual,
+            rotate_yz_degrees(self.x, 95.0),
+        )
+
+        torch.manual_seed(444)
+        first = [transform(self.x) for _ in range(10)]
+
+        torch.manual_seed(444)
+        second = [transform(self.x) for _ in range(10)]
+
+        for a, b in zip(first, second):
+            torch.testing.assert_close(a, b)
+
+        # Probability zero must keep the window unchanged even with jitter set.
+        torch.testing.assert_close(
+            RandomYZRotation(0.0, 10.0)(self.x),
+            self.x,
+        )
+
+    def test_jitter_configuration_validation(self):
+        default = resolve_augmentation()
+        self.assertEqual(
+            default["rotation"]["angle_jitter_degrees"], 0.0
+        )
+
+        configured = resolve_augmentation(
+            {"rotation": {"enabled": True, "angle_jitter_degrees": 10.0}}
+        )
+        self.assertEqual(
+            configured["rotation"]["angle_jitter_degrees"], 10.0
+        )
+
+        for value in (-1, 46, True, "10", float("nan"), float("inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    resolve_augmentation(
+                        {"rotation": {"angle_jitter_degrees": value}}
+                    )
 
     def test_probability_endpoints_and_seed_repeatability(self):
         torch.manual_seed(123)
@@ -88,7 +264,7 @@ class AugmentationTests(unittest.TestCase):
                    {"rotation": {"probability": "0.5"}},
                    {"rotation": {"enabled": "false"}},
                    {"rotation": {"probabilty": 0.5}},
-                   {"noise": {"enabled": True}}, {"rotation": None})
+                   {"masking": {"enabled": True}}, {"rotation": None})
         for config in invalid:
             with self.subTest(config=config), self.assertRaises(ValueError):
                 resolve_augmentation(config)
@@ -116,9 +292,20 @@ class AugmentationTests(unittest.TestCase):
 
     def test_rotation_configs_share_data_and_keep_separate_outputs(self):
         root = Path(__file__).resolve().parents[1] / "configs"
-        for name in ("small_cnn", "lstm", "lstm_cnn"):
-            baseline = yaml.safe_load((root / f"{name}.yaml").read_text())
-            augmented = yaml.safe_load((root / f"{name}_rotation.yaml").read_text())
+        locations = (
+            ("small_cnn", "cnn"),
+            ("lstm", "damian-lstm"),
+            ("lstm_cnn", "damian-lstm"),
+        )
+
+        for name, subdirectory in locations:
+            config_dir = root / subdirectory
+            baseline = yaml.safe_load(
+                (config_dir / f"{name}.yaml").read_text()
+            )
+            augmented = yaml.safe_load(
+                (config_dir / f"{name}_rotation.yaml").read_text()
+            )
             self.assertNotEqual(baseline["output_dir"], augmented["output_dir"])
             self.assertEqual(augmented["data"], baseline["data"])
             self.assertEqual(augmented["model"]["type"], baseline["model"]["type"])
@@ -148,12 +335,44 @@ class AugmentationTests(unittest.TestCase):
                     config = {"model": {"type": kind, "hidden_channels": 4},
                               "epochs": 1, "device": "cpu", "batch_size": 6,
                               "output_dir": str(root / kind),
-                              "augmentation": {"rotation": {"enabled": True, "probability": 1.0}},
+                              "augmentation": {
+                                  "rotation": {
+                                      "enabled": True,
+                                      "probability": 1.0,
+                                      "angle_jitter_degrees": 10.0,
+                                  },
+                                  "noise": {
+                                      "enabled": True,
+                                      "probability": 1.0,
+                                      "std_ratio": 0.005,
+                                  },
+                              },
                               "data": {"train_file": str(train_path), "validation_file": str(val_path)}}
                     with patch("src.train.HARDataset", side_effect=record_dataset):
                         result = run_training(config)
                     training, validation = datasets
-                    self.assertIsInstance(training.transform, RandomYZRotation)
+                    self.assertIsInstance(
+                        training.transform, TrainingAugmentation
+                    )
+                    self.assertIsInstance(
+                        training.transform.rotation, RandomYZRotation
+                    )
+                    self.assertEqual(
+                        training.transform.rotation.angle_jitter_degrees,
+                        10.0,
+                    )
+                    self.assertIsInstance(
+                        training.transform.noise, RandomGaussianNoise
+                    )
+                    expected_acc_std = (
+                        training.X.std(
+                            axis=(0, 1), dtype=np.float64
+                        ).astype(np.float32)[3:6] * 0.005
+                    )
+                    np.testing.assert_allclose(
+                        training.transform.noise.acc_std.numpy(),
+                        expected_acc_std,
+                    )
                     self.assertIsNone(validation.transform)
                     np.testing.assert_array_equal(training.X, X)
                     np.testing.assert_array_equal(validation[0][0].numpy(), X[0] + 5)

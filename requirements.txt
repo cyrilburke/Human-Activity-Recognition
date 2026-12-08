@@ -7,4 +7,5 @@ ipykernel
 torch
 PyYAML
 optuna
+SQLAlchemy
 wandb

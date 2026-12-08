@@ -4,18 +4,29 @@ EGR 444 final project by **Cyril Burke** and **Damian Lapena Vidal**.
 
 We use smartphone accelerometer and gyroscope data to recognize six activities: walking, walking upstairs, walking downstairs, sitting, standing, and lying down. The training pipeline supports a 1D CNN, LSTM, LSTM-to-CNN hybrid, and majority-class baseline. A local web dashboard displays live phone classifications using data streamed from **Sensor Logger by Choi Tsz Hei** through HTTP Push.
 
-We use the [UCI HAR dataset](https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones), explored in [Notebooks/EDA.ipynb](Notebooks/EDA.ipynb) and [Cyril's EDA notebook](Notebooks/cyril-EDA.ipynb).
+We use the [UCI HAR dataset](https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones), explored in our [EDA notebook](notebooks/EDA.ipynb).
 
 ## Setup
 
-Open the project in VS Code with the Python and Jupyter extensions installed. In the PowerShell terminal, run:
+Open the project in VS Code with the Python and Jupyter extensions installed. From the repository root in the PowerShell terminal, run:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-This installs the training, notebook, Weights & Biases (W&B) tracking, and Optuna tuning dependencies. If `.venv` already exists, rerun only the `pip install -r requirements.txt` command to install any newly added dependencies. To log runs to W&B, sign in once with `.\.venv\Scripts\python.exe -m wandb login`; the API key is stored in your user profile, not in this repository.
+`requirements.txt` includes PyTorch for models; NumPy, pandas, and scikit-learn for data and metrics; matplotlib and seaborn for plots; ipykernel for notebooks in VS Code; PyYAML for configs; Weights & Biases (`wandb`) for tracking; and Optuna with SQLAlchemy for tuning and study storage. MLflow is no longer used or required.
+
+If `.venv` already exists, skip its creation and rerun the install and dependency-check commands after pulling changes. These commands explicitly use the project's Python environment, so activation is optional. `pip check` checks installed package compatibility; it does not run the project's tests.
+
+To log runs to W&B, sign in once using the same environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m wandb login
+```
+
+The API key is stored in your user profile, not in this repository. Both teammates should set the same `wandb.entity` (team) and `wandb.project` in their configs if they want runs in a shared project. For local-only training, set `wandb.enabled: false`.
 
 Download and extract the dataset so `data/train` and `data/test` contain the original UCI files, including `Inertial Signals`. For notebooks, select `.venv` as the kernel and use `data_dir = Path("../data")`.
 
@@ -124,19 +135,37 @@ scale, 1e-6 to 1e-3), and `model.dropout` (0 to 0.5). For CNN-based models
 and `model.kernel_size` from 3/5/9. The sampler is seeded with the config's `seed`.
 The majority baseline cannot be tuned.
 
-Each study writes to a fresh folder next to the config's `output_dir`, such as
+Without `--storage`, each study writes to a fresh folder next to the config's `output_dir`, such as
 `outputs/small_cnn_rotation_optuna_1/trial_000/`, containing each trial's normal
 training artifacts. When W&B is enabled, trials are logged as separate runs grouped
 by study name. The command ends by printing the best parameters, validation macro
-F1, and the winning trial's output folder. To resume a study later, give it a
-storage database (ignored by Git); rerunning the same command adds trials to the
-same study and folder:
+F1, and the winning trial's output folder. To make a study resumable, supply
+`--storage` from its first run. The following command uses `optuna.db` (ignored
+by Git) and an explicit experiment name; rerunning it adds trials to that study:
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
+.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db --study-name cnn_yz_rotation_v1
 ```
 
-Use `--study-name` to choose the study (and folder) name yourself.
+Resume with the same database, study name, config, and prepared data. An earlier
+in-memory study cannot be resumed by adding `--storage` afterward. Give each new
+augmentation experiment a new `--study-name`, such as `cnn_yz_rotation_v2`, and
+ensure its output folder does not already exist.
+
+Each study saves a `study_manifest.json` beside its trial folders and matching
+metadata in the Optuna database. These bind the study's unique identity, database
+address, and output location to an experiment signature. The signature covers the
+base model/training/augmentation config, search space, and SHA-256 hashes of the
+training and validation files. Changed experiment settings or data require a new
+study name. Additional trials and W&B/display-name changes are allowed on resume.
+
+The tuner rejects mismatched or missing manifests, a new/recreated database
+pointing to existing outputs, and existing trial folders before training can
+overwrite them. Keep the database and output folder together at their original
+locations. Older studies without this metadata cannot be resumed safely with
+this tuner; retain their results and start a new study name in an unused folder.
+`--dry-run` previews the search without opening the database or validating a
+resume; the full checks run when the actual study starts.
 
 ### Grid search
 
@@ -207,7 +236,7 @@ wandb:
   # mode: online | offline | disabled
 ```
 
-Run `wandb login` once (see Setup), then train normally. For example:
+Run `.\.venv\Scripts\python.exe -m wandb login` once (see Setup), then train normally. For example:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
