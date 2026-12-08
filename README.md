@@ -8,14 +8,23 @@ We use the [UCI HAR dataset](https://archive.ics.uci.edu/dataset/240/human+activ
 
 ## Setup
 
-Open the project in VS Code with the Python and Jupyter extensions installed. In the PowerShell terminal, run:
+Open the project in VS Code with the Python and Jupyter extensions installed. From the repository root:
+
+Windows (PowerShell):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-This installs the training, notebook, Weights & Biases (W&B) tracking, and Optuna tuning dependencies. If `.venv` already exists, rerun only the `pip install -r requirements.txt` command to install any newly added dependencies. To log runs to W&B, sign in once with `.\.venv\Scripts\python.exe -m wandb login`; the API key is stored in your user profile, not in this repository.
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+This installs the training, notebook, Weights & Biases (W&B) tracking, and Optuna tuning dependencies. If `.venv` already exists, rerun only the `pip install -r requirements.txt` line with the matching interpreter above. To log runs to W&B, sign in once with `.\.venv\Scripts\python.exe -m wandb login` on Windows or `.venv/bin/python -m wandb login` on macOS / Linux; the API key is stored in your user profile, not in this repository.
 
 Download and extract the dataset so `data/train` and `data/test` contain the original UCI files, including `Inertial Signals`. For notebooks, select `.venv` as the kernel and use `data_dir = Path("../data")`.
 
@@ -23,12 +32,24 @@ Download and extract the dataset so `data/train` and `data/test` contain the ori
 
 Run commands from the repository root:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.prepare_data --data-dir data
 .\.venv\Scripts\python.exe -m src.train --config configs/majority.yaml
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
 .\.venv\Scripts\python.exe -m src.train --config configs/lstm.yaml
 .\.venv\Scripts\python.exe -m src.train --config configs/lstm_cnn.yaml
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.prepare_data --data-dir data
+.venv/bin/python -m src.train --config configs/majority.yaml
+.venv/bin/python -m src.train --config configs/small_cnn.yaml
+.venv/bin/python -m src.train --config configs/lstm.yaml
+.venv/bin/python -m src.train --config configs/lstm_cnn.yaml
 ```
 
 Preparation splits the official training subjects into training and validation groups using seed 444. It writes `train.npz`, `validation.npz`, `test.npz`, and the subject assignments in `data/processed/split.json`. With the supplied dataset, there are 5,667 training windows (16 subjects), 1,685 validation windows (5 subjects), and 2,947 official test windows (9 subjects). All groups are disjoint and contain every activity. The official test partition is reserved for final evaluation and is never read by training.
@@ -51,8 +72,16 @@ The hybrid retains the original LSTM → CNN order, now with temporal convolutio
 
 The original model configs remain clean baselines. For an orientation-only experiment, run:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation.yaml
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.train --config configs/small_cnn_rotation.yaml
 ```
 
 Equivalent `lstm_rotation.yaml` and `lstm_cnn_rotation.yaml` configs are provided. Each uses the same prepared data as its baseline, a separate output folder, and a distinct W&B run name. Training settings can be tuned independently; match them when measuring the effect of augmentation alone. The controlling section is:
@@ -78,8 +107,16 @@ Transforms operate on copies in physical units before the model normalizes input
 
 To compare robustness, evaluate both the clean and augmented checkpoints on the same validation inputs at each fixed angle. For example, after training:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.evaluate --checkpoint outputs/small_cnn_rotation/best_model.pt --input data/processed/validation.npz --rotation-degrees 90 --output outputs/small_cnn_rotation/validation_yz90.json
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.evaluate --checkpoint outputs/small_cnn_rotation/best_model.pt --input data/processed/validation.npz --rotation-degrees 90 --output outputs/small_cnn_rotation/validation_yz90.json
 ```
 
 Use angles `0`, `90`, `180`, and `270`, and distinct output filenames; `0` is the clean reference. Repeat for `outputs/small_cnn/best_model.pt`. This explicit check rotates every window consistently and records `input_rotation_degrees` in its JSON report. Evaluation reports are saved locally; the standalone evaluation command does not log them to W&B. Compare clean and rotated accuracy/macro F1 and per-activity errors before adding other augmentations. Reserve official test evaluation for frozen model choices.
@@ -88,8 +125,16 @@ Use angles `0`, `90`, `180`, and `270`, and distinct output filenames; `0` is th
 
 Use validation inputs while developing:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.predict --checkpoint outputs/small_cnn/best_model.pt --input data/processed/validation.npz --output outputs/small_cnn/validation_predictions.npz
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.predict --checkpoint outputs/small_cnn/best_model.pt --input data/processed/validation.npz --output outputs/small_cnn/validation_predictions.npz
 ```
 
 Prediction accepts labeled or unlabeled NPZ files with `X` in the contract above. Metadata fields `channel_names`, `channel_units`, and `class_names` are checked when present; custom files without metadata must still follow the documented ordering and units. Output contains zero-based `predictions`, original one-based `activity_ids`, `activity_names`, six-column `probabilities`, and `class_names`. Softmax scores are not calibrated confidence estimates; the majority baseline uses fixed reference logits.
@@ -98,8 +143,16 @@ The shared `src.inference.load_model` and `predict_probabilities` functions can 
 
 Once model choices are frozen, evaluate the held-out test set explicitly:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.evaluate --checkpoint outputs/small_cnn/best_model.pt --input data/processed/test.npz --output outputs/small_cnn/test_metrics.json
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.evaluate --checkpoint outputs/small_cnn/best_model.pt --input data/processed/test.npz --output outputs/small_cnn/test_metrics.json
 ```
 
 Evaluation saves accuracy, macro F1, loss, per-class precision/recall/F1, and a confusion matrix (rows are true classes; columns are predicted classes).
@@ -113,9 +166,18 @@ the same `run_training` path as `src.train` and is scored by its best validation
 macro F1; the winner is the highest macro F1, with lower validation loss breaking
 ties, exactly like checkpoint selection. The official test set is never used.
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --dry-run
 .\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --dry-run
+.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20
 ```
 
 The search covers `learning_rate` (log scale, 1e-4 to 3e-3), `weight_decay` (log
@@ -132,8 +194,16 @@ F1, and the winning trial's output folder. To resume a study later, give it a
 storage database (ignored by Git); rerunning the same command adds trials to the
 same study and folder:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
 ```
 
 Use `--study-name` to choose the study (and folder) name yourself.
@@ -144,9 +214,18 @@ YAML configs also support grid search, which remains available but is no longer
 the preferred tuning path. Each combination gets its own training run, checkpoint,
 and W&B run. Start with the three-run learning-rate sweep:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation_lr_grid.yaml --dry-run
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation_lr_grid.yaml
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.train --config configs/small_cnn_rotation_lr_grid.yaml --dry-run
+.venv/bin/python -m src.train --config configs/small_cnn_rotation_lr_grid.yaml
 ```
 
 For the full 81-run search over learning rate, weight decay, channel count, and
@@ -180,8 +259,16 @@ The existing live model is not replaced automatically. When a sweep finishes, it
 prints the receiver command for its winner. For example, replacing `_1` with the
 actual sweep number if needed:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.sensor_logger_live --checkpoint outputs/small_cnn_rotation_lr_grid_1/best_model.pt --port 8000
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.sensor_logger_live --checkpoint outputs/small_cnn_rotation_lr_grid_1/best_model.pt --port 8000
 ```
 
 Stop the old receiver before running this command. Architecture changes are read
@@ -209,8 +296,16 @@ wandb:
 
 Run `wandb login` once (see Setup), then train normally. For example:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.train --config configs/small_cnn.yaml
 ```
 
 Runs appear in the `human-activity-recognition` project on [wandb.ai](https://wandb.ai), where you can compare parameters and metric curves. Set `entity` to log to a team. Use `mode: offline` to record runs locally without network access (upload later with `wandb sync`). Local W&B run files go to `wandb/`, which is excluded from Git.
@@ -228,8 +323,16 @@ The local output folder remains the authoritative record: those files are always
 
 Run the regression checks:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+macOS / Linux:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 Checks cover signal units/channel order, subject splits, malformed inputs, classification metrics, model gradients, training-only normalization, checkpoint reload, and inference for all models. Augmentation checks also verify rotation geometry, source-array preservation, repeatability, and separation of augmented training from clean validation.
@@ -262,12 +365,21 @@ Use **Sensor Logger by Choi Tsz Hei** with its HTTP Push integration. Start the
 receiver from the repository root; it also serves the web dashboard. No additional
 packages are needed beyond the project requirements:
 
+Windows (PowerShell):
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.sensor_logger_live --checkpoint outputs/small_cnn/best_model.pt --port 8000
 ```
 
-Connect the laptop and phone to the same Wi-Fi. Use `ipconfig` to find the laptop's
-Wi-Fi IPv4 address. In Sensor Logger:
+macOS / Linux:
+
+```bash
+.venv/bin/python -m src.sensor_logger_live --checkpoint outputs/small_cnn/best_model.pt --port 8000
+```
+
+Connect the laptop and phone to the same Wi-Fi. On Windows use `ipconfig` to find
+the laptop's Wi-Fi IPv4 address. On macOS use `ipconfig getifaddr en0` (or check
+System Settings → Network). On Linux use `hostname -I` or `ip -4 addr`. In Sensor Logger:
 
 1. Enable **Accelerometer**, **Gravity**, and **Gyroscope** on the Logger screen.
 2. Tap the gear icon; set motion sensor sampling frequencies to **50 Hz**.
@@ -280,10 +392,12 @@ Wi-Fi IPv4 address. In Sensor Logger:
 6. Start Recording and keep the app open. The laptop prints per-sensor rates,
    buffer progress, and activity predictions after the first complete window.
 
-If Windows Firewall asks, allow Python on your trusted private network. To check
-connectivity, open `http://LAPTOP_IP:8000/health` in the phone's browser; the response
-should say `ready`. If that fails, check the IP address, firewall, Local Network
-permission, and Wi-Fi client isolation. Stop the receiver with Ctrl+C.
+If Windows Firewall asks, allow Python on your trusted private network. On macOS,
+allow incoming connections for Python if prompted. On Linux, allow the port in
+your firewall if one is enabled (for example `ufw` or `firewalld`). To check
+connectivity, open `http://LAPTOP_IP:8000/health` in the phone's browser; the
+response should say `ready`. If that fails, check the IP address, firewall, Local
+Network permission, and Wi-Fi client isolation. Stop the receiver with Ctrl+C.
 
 The free app batches HTTP uploads approximately once per second, independently
 of the 50 Hz sensor sampling. Expect initial results after roughly 3-4 seconds
