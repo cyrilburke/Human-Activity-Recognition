@@ -428,8 +428,7 @@ References: [HTTP Push protocol](https://github.com/tszheichoi/awesome-sensor-lo
 - `src/dataset.py`, `prepare_data.py`, `model.py`, `augmentation.py`, `train.py`, and `inference.py` are shared by both model families.
 - `configs/cnn/`, `configs/lstm/`, and `configs/lstm_cnn/` contain training recipes. `configs/live/models.yaml` defines the web selector. Run commands from the repository root.
 - `data/processed/` is one canonical participant split. `outputs/`, experiment databases, and tracking files stay local and ignored.
-- `models/live/` contains only selected deployment checkpoints: the existing two LSTM specialists and `cnn_rotation.pt`. The original CNN and noise-model checkpoints remain local.
-- [CNN provenance](models/live/cnn_rotation.json) records its SHA-256, source, architecture, validation metrics, and subject split. [Its training recipe](configs/cnn/rotation_finalist.yaml) writes to a new output folder; retraining is not needed to run the demo.
+- `models/live/` contains only selected deployment checkpoints: the existing two LSTM specialists and `cnn_rotation.pt`. The original CNN and noise-model checkpoints remain local. [CNN training recipe](configs/cnn/rotation_finalist.yaml) writes to a new output folder; retraining is not needed to run the demo.
 
 The CNN winner has 2,214 parameters and recorded validation macro F1 0.95791. That is not measured live-phone accuracy. Each checkpoint retains its own normalization. Models load once per process and are shared across rooms. The LSTM pair remains the default.
 

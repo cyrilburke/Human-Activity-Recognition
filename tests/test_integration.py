@@ -1,6 +1,5 @@
 """Cross-model compatibility, shared memory, switching, and grouped evaluation."""
 import concurrent.futures
-import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
 import json
@@ -84,15 +83,13 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             subject_folds(y, None)
 
-    def test_deployed_models_match_direct_predictions_and_provenance(self):
+    def test_deployed_models_match_direct_predictions(self):
         registry = load_registry()
         self.assertEqual(set(registry.entries), {"cnn", "lstm_soft"})
         windows = np.random.default_rng(444).normal(size=(4, 128, 9)).astype(np.float32)
         for name, entry in registry.entries.items():
             expected = np.mean([predict_probabilities(m, windows) for m in entry["models"]], axis=0)
             np.testing.assert_array_equal(registry.predict(name, windows), expected)
-        record = json.loads(Path("models/live/cnn_rotation.json").read_text())
-        self.assertEqual(record["sha256"], hashlib.sha256(Path("models/live/cnn_rotation.pt").read_bytes()).hexdigest())
 
     def test_switch_changes_predictions_and_clears_only_this_rooms_results(self):
         registry = load_registry()
