@@ -1,9 +1,0 @@
-# Hosted demo (motion-lab.fly.dev): same ensemble as lstm_finalist_soft.yaml,
-# using the copies in models/live/.
-
-ensemble:
-  members:
-    - name: scale
-      checkpoint: models/live/lstm_scale.pt
-    - name: magnitude_warp
-      checkpoint: models/live/lstm_magnitude_warp.pt

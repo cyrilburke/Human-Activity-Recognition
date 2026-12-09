@@ -9,7 +9,7 @@ import uuid
 from src.dataset import reuse_datasets
 from src.train import load_config, next_grid_folder, run_training, tracking_run
 
-CNN_MODELS = {"small_cnn", "lstm_cnn", "cnn-lstm"}
+CNN_MODELS = {"small_cnn"}
 TRAINABLE_MODELS = CNN_MODELS | {"lstm"}
 STUDY_METADATA_KEY = "har_experiment_v1"
 

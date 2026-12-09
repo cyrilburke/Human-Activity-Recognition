@@ -295,7 +295,6 @@ class AugmentationTests(unittest.TestCase):
         locations = (
             ("cnn/small_cnn.yaml", "cnn/small_cnn_rotation.yaml"),
             ("lstm/path1/baseline/lstm.yaml", "lstm/path1/individual-aug/lstm_rotation.yaml"),
-            ("lstm_cnn/lstm_cnn.yaml", "lstm_cnn/lstm_cnn_rotation.yaml"),
         )
         for baseline_path, augmented_path in locations:
             baseline = yaml.safe_load((root / baseline_path).read_text())
@@ -318,7 +317,7 @@ class AugmentationTests(unittest.TestCase):
             train_path, val_path = root / "train.npz", root / "validation.npz"
             np.savez(train_path, X=X, y=y, subjects=np.ones(12, dtype=int))
             np.savez(val_path, X=X + 5, y=y, subjects=np.full(12, 2))
-            for kind in ("small_cnn", "lstm", "lstm_cnn"):
+            for kind in ("small_cnn", "lstm"):
                 with self.subTest(model=kind):
                     datasets = []
 

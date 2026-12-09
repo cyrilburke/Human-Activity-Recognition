@@ -136,7 +136,7 @@ class AugmentationTests(unittest.TestCase):
             train_path, val_path = root / "train.npz", root / "validation.npz"
             np.savez(train_path, X=X, y=y, subjects=np.ones(12, dtype=int))
             np.savez(val_path, X=X + 5, y=y, subjects=np.full(12, 2))
-            for kind in ("small_cnn", "lstm", "lstm_cnn"):
+            for kind in ("small_cnn", "lstm"):
                 with self.subTest(model=kind):
                     datasets = []
 

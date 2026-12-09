@@ -67,24 +67,6 @@ class LSTMModel(HARModel):
         return self.readout(hidden[-1])
 
 
-class LSTM_CNN(HARModel):
-    """Preserve the original hybrid order: LSTM sequence, then temporal CNN."""
-    def __init__(self, hidden_size=32, num_layers=1, kernel_size=5, dropout=0.1, **kwargs):
-        super().__init__(**kwargs)
-        self.lstm = nn.LSTM(NUM_CHANNELS, hidden_size, num_layers=num_layers,
-                            batch_first=True, dropout=dropout if num_layers > 1 else 0.0)
-        self.cnn = nn.Sequential(
-            nn.Conv1d(hidden_size, hidden_size * 2, kernel_size, padding=kernel_size // 2),
-            nn.ReLU(), nn.MaxPool1d(2),
-            nn.Conv1d(hidden_size * 2, hidden_size * 4, kernel_size, padding=kernel_size // 2),
-            nn.ReLU(), nn.AdaptiveAvgPool1d(1), nn.Flatten(), nn.Dropout(dropout),
-            nn.Linear(hidden_size * 4, NUM_CLASSES))
-
-    def forward(self, x):
-        sequence, _ = self.lstm(self.normalize(x))
-        return self.cnn(sequence.transpose(1, 2))
-
-
 def build_model(model_type, *, hidden_channels=32, input_mean=0.0, input_std=1.0,
                 kernel_size=5, dropout=0.1, num_layers=1, majority_class=0):
     if hidden_channels <= 0 or num_layers <= 0 or kernel_size <= 0 or kernel_size % 2 == 0:
@@ -96,6 +78,4 @@ def build_model(model_type, *, hidden_channels=32, input_mean=0.0, input_std=1.0
         return SmallCNN(hidden_channels, kernel_size, dropout, **options)
     if model_type == "lstm":
         return LSTMModel(hidden_channels, num_layers, dropout, **options)
-    if model_type in ("lstm_cnn", "cnn-lstm"):
-        return LSTM_CNN(hidden_channels, num_layers, kernel_size, dropout, **options)
     raise ValueError(f"Unknown HAR model type: {model_type}")

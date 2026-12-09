@@ -119,7 +119,7 @@ class TuneTests(unittest.TestCase):
 
     def test_search_space_depends_on_model(self):
         self.assertIn("model.kernel_size", tune.search_space("small_cnn"))
-        self.assertIn("model.hidden_channels", tune.search_space("lstm_cnn"))
+        self.assertIn("model.hidden_channels", tune.search_space("small_cnn"))
         self.assertEqual(set(tune.search_space("lstm")), {
             "learning_rate", "weight_decay", "model.dropout",
             "model.hidden_channels", "model.num_layers", "batch_size",

@@ -32,7 +32,7 @@ class HARTests(unittest.TestCase):
         return path
 
     def test_model_outputs_and_gradients(self):
-        for kind in ("small_cnn", "lstm", "lstm_cnn", "cnn-lstm"):
+        for kind in ("small_cnn", "lstm"):
             with self.subTest(model=kind):
                 model = build_model(kind, hidden_channels=4, num_layers=2)
                 logits = model(torch.from_numpy(self.X[:3]))
@@ -124,7 +124,7 @@ class HARTests(unittest.TestCase):
     def test_all_checkpoints_round_trip_and_inference(self):
         train = self.save("train.npz")
         validation = self.save("validation.npz", X=self.X + 100, subjects=np.full(12, 2))
-        for kind in ("majority", "small_cnn", "lstm", "lstm_cnn"):
+        for kind in ("majority", "small_cnn", "lstm"):
             with self.subTest(model=kind):
                 output = self.root / kind
                 config = {"model": {"type": kind, "hidden_channels": 4}, "epochs": 1,
@@ -140,6 +140,11 @@ class HARTests(unittest.TestCase):
                 self.assertEqual(scores.shape, (12, 6))
                 if kind == "majority":
                     self.assertTrue((scores.argmax(axis=1) == 0).all())
+
+    def test_unused_hybrid_model_removed(self):
+        for kind in ("lstm_cnn", "cnn-lstm"):
+            with self.subTest(model=kind), self.assertRaisesRegex(ValueError, "Unknown HAR model type"):
+                build_model(kind)
 
     def test_old_checkpoints_rejected(self):
         path = self.root / "ocean.pt"

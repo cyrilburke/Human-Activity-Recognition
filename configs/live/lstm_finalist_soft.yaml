@@ -1,9 +1,0 @@
-# Laptop live demo: soft-average ensemble of the trial 012 scale and magnitude_warp LSTMs.
-# Optional experiment-output override via --ensemble-config; the default uses models.yaml.
-
-ensemble:
-  members:
-    - name: scale
-      checkpoint: outputs/lstm_p2_ens_scale_magwarp_optuna/trial_012/scale/best_model.pt
-    - name: magnitude_warp
-      checkpoint: outputs/lstm_p2_ens_scale_magwarp_optuna/trial_012/magnitude_warp/best_model.pt

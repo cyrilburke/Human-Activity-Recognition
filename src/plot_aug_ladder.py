@@ -9,7 +9,7 @@ Example:
   python -m src.plot_aug_ladder \\
     --baseline outputs/lstm \\
     --runs outputs/lstm_rotation \\
-    --out outputs/damian-lstm/aug_ladder
+    --out outputs/lstm/aug_ladder
 """
 import argparse
 import json
@@ -141,7 +141,7 @@ def main():
     parser.add_argument("--baseline", default="outputs/lstm")
     parser.add_argument("--runs", nargs="+", required=True,
                         help="Output folders to compare, including baseline if desired")
-    parser.add_argument("--out", default="outputs/damian-lstm/aug_ladder")
+    parser.add_argument("--out", default="outputs/lstm/aug_ladder")
     args = parser.parse_args()
 
     baseline = Path(args.baseline)
