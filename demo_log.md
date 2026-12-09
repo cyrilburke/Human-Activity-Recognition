@@ -96,13 +96,13 @@ In the no-remap row, 45% of standing windows read as Sitting, which is what I sa
 - Setup shows the laptop's Wi-Fi address and a copyable phone page URL.
 - Phone setup is one pass: Logger toggles, then Settings (HTTP Push, Standardise, 50 Hz), then start recording.
 - Dashboard cleanup: removed duplicate headings, extra status badges, the buffer bar, and the Hz tiles.
-- Mount picture (`phone-mount.svg`) shows the belt placement and the back of the phone.
+- Mount picture (`phone-mount.svg`) shows the back of the phone as worn; the text beside it gives the belt placement.
 
 ## 2026-12-06 - Hosted at [motion-lab.fly.dev](http://motion-lab.fly.dev) (fly.io)
 
 - Each visitor gets a private room with an 8-character code, its own live page, and its own push URL.
 - Five rooms can be in use at once. A room holds a slot while its phone streams or its page checks in (within 2 minutes). It ends after 30 idle minutes.
-- Same model, read from tracked copies in `models/live/` (`configs/live/lstm_finalist_soft_hosted.yaml`).
+- Same model, read from tracked copies in `models/live/` (listed in `configs/live/models.yaml`).
 - Hosting: Fly.io, one `shared-cpu-1x` machine with 512 MB in `iad`. Container `python:3.12-slim` with CPU-only PyTorch (image about 257 MB, about 220 MB in use).
 - Deploy bug: the server crashed on start because the soft average imported the offline evaluation code, which needs scikit-learn. The container doesn't install scikit-learn.
 - Fix: the soft average is now plain numpy (mean of the two probability vectors, then argmax). Same predictions, no scikit-learn import.
@@ -124,15 +124,39 @@ In the no-remap row, 45% of standing windows read as Sitting, which is what I sa
 ## 2026-12-09 - CNN on main
 
 - Merged the CNN/LSTM integration into `main` (PR #4).
-- Live registry loads LSTM soft-average and `cnn_rotation.pt`. Switching clears that room's history only.
-- Official test for the promoted CNN: accuracy **0.897**, macro-F1 **0.896** (`outputs/cnn_rotation_official_test/test_metrics.json`). Sitting is still the weak class.
+- Live registry loads LSTM soft-average and rotation CNN. Switching clears that room's history only.
 - Hosted Fly redeploy with both models is still a separate step when ready for a public demo.
+
+## 2026-12-09 - CNN live, final UI
+
+- **CNN on the hosted site.** Both models can be picked on [motion-lab.fly.dev](https://motion-lab.fly.dev); each room switches on its own. Tested end to end on a phone.
+- **Trying another model.** `--checkpoint` (the command `train.py` prints after a sweep) and `--ensemble-config` now replace only the matching model; the toggle keeps both. "Coming later" is gone.
+- **Setup guide redesign.**
+  - Step 3 splits HTTP Push into "Enable HTTP Push: Toggle ON" and "Push URL: Paste the push URL from the QR code below".
+  - The wearing guide moved to the left column, so people read it before they start recording. The numbered steps are now 1 to 4.
+- **QR code holds the push URL itself.** The phone's camera offers to copy it (iPhone: long-press the link, Copy Link; Android: Copy in Google Lens). Tapping it opens a "Your push URL" page with a Copy button. The push URL is also printed under the QR code on one line, to type by hand.
+- **Laptops and phones.** On laptops the QR code replaces the copy box. Phones show the copy box instead, since there is nothing to scan with.
+- **App look everywhere.** The push URL page, "This session ended" and "Motion Lab is full right now" use the app's header, colors and card.
+- **Live view fits one screen** on laptops and projectors (1280×720 and up): the activity, the model scores and the phone card in one row, the 20-second strip below. A "How the label is decided?" button next to the model choice opens the explanation. Phones still scroll.
+- **Every platform.** Troubleshooting covers the firewall on Windows, macOS and Linux, and the restart command is shown for Windows and for macOS / Linux.
+
+## 2026-12-09 - Final consolidation of the repository
+
+Work on the repository as a whole, not on the demo itself.
+
+- **One branch.** The LSTM work and Cyril's CNN work were merged into `main` (PR #4). The merged `cnn` and `live-demo` branches were deleted, locally and on GitHub.
+- **Audit of** `main`**.** Every function, class and test from the LSTM and CNN branches is in `main`. Cyril's `TrainingAugmentation` wrapper was replaced by the shared `Compose` pipeline. Same seed and inputs give bit-identical augmented windows for all 8 CNN configs and all 24 augmented LSTM configs, and the normalization statistics match.
+- **Scores rechecked from the checkpoints.** CNN: test accuracy 0.897, macro-F1 0.896. LSTM pair: 0.921 and 0.922.
+- **Removed the LSTM-to-CNN hybrid.** It was never trained, so its model code, its configs in `configs/lstm_cnn/` and its test cases are gone. The majority baseline stays, since the CNN log uses it as a reference.
+- **Removed files.** The unused `configs/live` ensemble files (only `configs/live/models.yaml` is left) and `experiment_log.md` (replaced by `cnn_log.md`). `src/plot_aug_ladder.py` now writes to `outputs/lstm/aug_ladder`.
+- **README rewritten** for people visiting the repo.  
+  
+: results first, then the live demo (hosted and laptop), setup, training, tuning, tests and deployment. Every command is shown for Windows and macOS / Linux, and phone steps cover iPhone and Android. It covers every item in the "Notes for the final rewrite" list from 2026-12-06.
 
 ## Where things stand (2026-12-09)
 
-- **Models:** LSTM soft-average finalist (test macro-F1 0.922) and CNN rotation finalist (test macro-F1 0.896). LSTM remains the default.
-- **Live app:** remap, calibration, vote, hold time, rest check, position check, and model switcher are in place.
-- **Real-phone test:** LSTM path was tested earlier on laptop/phone. Re-check after the next hosted deploy that includes CNN.
-- **Pending:** redeploy Fly with the dual-model image and smoke-test the switcher there.
+- **Models:** LSTM soft-average finalist (test macro-F1 0.922, default) and CNN rotation finalist (test macro-F1 0.896).
+- **Live app:** remap, calibration, vote, hold time, rest check, position check and the LSTM/CNN switch, on the laptop and on the hosted site.
+- **Hosted site:** live with both models, tested end to end on a phone.
 
 > **Website (live demo):** [https://motion-lab.fly.dev](https://motion-lab.fly.dev)

@@ -79,7 +79,7 @@
 4. Expanded the search to learning rate, weight decay, hidden-channel count, and kernel size: **3 × 3 × 3 × 3 = 81 planned combinations**.
     - The first sweep continued past midnight into **November 29**; its saved results contain **42 completed trials**, not a completed 81-trial search.
     - Its best recorded configuration used learning rate **0.0003**, weight decay **0**, **16 hidden channels**, and kernel size **3**.
-    - That configuration reached **95.79% validation accuracy** and **0.9579 macro F1**, with **2,214 parameters** versus **12,166** in the original CNN—approximately **81.8% fewer parameters**.
+    - That configuration reached **95.79% validation accuracy** and **0.9579 macro F1**, with **2,214 parameters** versus **12,166** in the original CNN, approximately **81.8% fewer parameters**.
     - This was a promising smaller candidate. Validation ranking alone did not establish that it was the best live-phone model.
 
 
@@ -120,17 +120,6 @@
 - Compared matched control/noise runs with a maximum of 50 epochs and patience 10.
 - Primary metric: macro F1.
 
-Results:
-
-- Regression tests: pending
-- Control clean macro F1: pending
-- Noise-model clean macro F1: pending
-- Control noisy-input macro F1: pending
-- Noise-model noisy-input macro F1: pending
-- Standing/sitting F1 changes: pending
-- Decision to retain noise: pending
-
-
 # **Tuesday**, 12/9/2026
 
 ### *Cyril / shared*
@@ -145,6 +134,3 @@ Results:
    - Report path: `outputs/cnn_rotation_official_test/test_metrics.json` (local; not required in git).
 
 **CNN finalist for the report/demo:** rotation-grid winner above. Noise/jitter experiments stay exploratory and were not promoted.
-
-
-*Record basis: earlier project chats, Git history, the EDA notebook, and saved files under `outputs/`. Validation scores above are not live-phone accuracy. The 12/9 entry adds the official test numbers for the promoted live CNN.*
