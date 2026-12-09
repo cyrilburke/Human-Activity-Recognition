@@ -1,5 +1,9 @@
 """UCI HAR windows in notebook channel order, with SI acceleration units."""
 from pathlib import Path
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections import OrderedDict
+import copy
 
 import numpy as np
 import torch
@@ -51,23 +55,61 @@ class HARDataset(Dataset):
                 raise ValueError("subjects must be a positive integer vector aligned with X")
         self.require_targets = require_targets
         self.transform = transform
+        self._statistics = {}
 
     def __len__(self):
         return len(self.X)
 
     def __getitem__(self, index):
-        x = torch.from_numpy(self.X[index])
+        window = self.X[index]
+        x = torch.from_numpy(window.copy() if not window.flags.writeable else window)
         if self.transform is not None:
             # from_numpy shares storage; transforms must never edit the source arrays.
             x = self.transform(x.clone())
         return (x, torch.tensor(self.y[index], dtype=torch.long)) if self.require_targets else x
 
+    def raw_statistics(self):
+        if not self._statistics:
+            self._statistics["mean"] = self.X.mean(axis=(0, 1), dtype=np.float64).astype(np.float32)
+            self._statistics["std"] = self.X.std(axis=(0, 1), dtype=np.float64).astype(np.float32)
+        return self._statistics["mean"].copy(), self._statistics["std"].copy()
+
     def input_statistics(self):
-        # Fit only on training windows. Constant channels retain a unit scale.
-        mean = self.X.mean(axis=(0, 1), dtype=np.float64).astype(np.float32)
-        std = self.X.std(axis=(0, 1), dtype=np.float64).astype(np.float32)
-        std = np.where(std < 1e-6, 1.0, std)
-        return mean.tolist(), std.tolist()
+        mean, std = self.raw_statistics()
+        return mean.tolist(), np.where(std < 1e-6, 1.0, std).tolist()
+
+
+_DATA_CACHE = ContextVar("har_data_cache", default=None)
+
+
+@contextmanager
+def reuse_datasets():
+    """Bound a sequential sweep's cache to two immutable datasets; release on exit."""
+    token = _DATA_CACHE.set(OrderedDict())
+    try:
+        yield
+    finally:
+        _DATA_CACHE.reset(token)
+
+
+def load_dataset(path, factory=HARDataset):
+    cache = _DATA_CACHE.get()
+    if cache is None:
+        return factory(path)
+    path = Path(path).resolve()
+    stat = path.stat()
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    if key not in cache:
+        while len(cache) >= 2:
+            cache.popitem(last=False)
+        dataset = factory(path)
+        for array in (dataset.X, dataset.y, dataset.subjects):
+            if array is not None:
+                array.setflags(write=False)
+        cache[key] = dataset
+    cache.move_to_end(key)
+    # A transform belongs to a trial, never the shared source arrays.
+    return copy.copy(cache[key])
 
 
 def load_uci_split(data_dir, split):

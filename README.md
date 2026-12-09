@@ -4,11 +4,11 @@ EGR 444 final project by **Cyril Burke** and **Damian Lapena Vidal**.
 
 We use smartphone accelerometer and gyroscope data to recognize six activities: walking, walking upstairs, walking downstairs, sitting, standing, and lying down. The training pipeline supports a 1D CNN, LSTM, LSTM-to-CNN hybrid, and majority-class baseline. A local web dashboard displays live phone classifications using data streamed from **Sensor Logger by Choi Tsz Hei** through HTTP Push.
 
-We use the [UCI HAR dataset](https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones), explored in [Notebooks/EDA.ipynb](Notebooks/EDA.ipynb) and [Cyril's EDA notebook](Notebooks/cyril-EDA.ipynb).
+We use the [UCI HAR dataset](https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones), explored in [notebooks/EDA.ipynb](notebooks/EDA.ipynb).
 
 ## Setup
 
-Open the project in VS Code with the Python and Jupyter extensions installed. From the repository root:
+Use Python 3.12 (also used by the deployment container). Open the project in VS Code with the Python and Jupyter extensions installed. From the repository root:
 
 Windows (PowerShell):
 
@@ -36,20 +36,18 @@ Windows (PowerShell):
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.prepare_data --data-dir data
-.\.venv\Scripts\python.exe -m src.train --config configs/majority.yaml
-.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
-.\.venv\Scripts\python.exe -m src.train --config configs/lstm.yaml
-.\.venv\Scripts\python.exe -m src.train --config configs/lstm_cnn.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/cnn/small_cnn.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/lstm/path1/baseline/lstm.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/lstm_cnn/lstm_cnn.yaml
 ```
 
 macOS / Linux:
 
 ```bash
 .venv/bin/python -m src.prepare_data --data-dir data
-.venv/bin/python -m src.train --config configs/majority.yaml
-.venv/bin/python -m src.train --config configs/small_cnn.yaml
-.venv/bin/python -m src.train --config configs/lstm.yaml
-.venv/bin/python -m src.train --config configs/lstm_cnn.yaml
+.venv/bin/python -m src.train --config configs/cnn/small_cnn.yaml
+.venv/bin/python -m src.train --config configs/lstm/path1/baseline/lstm.yaml
+.venv/bin/python -m src.train --config configs/lstm_cnn/lstm_cnn.yaml
 ```
 
 Preparation splits the official training subjects into training and validation groups using seed 444. It writes `train.npz`, `validation.npz`, `test.npz`, and the subject assignments in `data/processed/split.json`. With the supplied dataset, there are 5,667 training windows (16 subjects), 1,685 validation windows (5 subjects), and 2,947 official test windows (9 subjects). All groups are disjoint and contain every activity. The official test partition is reserved for final evaluation and is never read by training.
@@ -75,13 +73,13 @@ The original model configs remain clean baselines. For an orientation-only exper
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/cnn/small_cnn_rotation.yaml
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.train --config configs/small_cnn_rotation.yaml
+.venv/bin/python -m src.train --config configs/cnn/small_cnn_rotation.yaml
 ```
 
 Equivalent `lstm_rotation.yaml` and `lstm_cnn_rotation.yaml` configs are provided. Each uses the same prepared data as its baseline, a separate output folder, and a distinct W&B run name. Training settings can be tuned independently; match them when measuring the effect of augmentation alone. The controlling section is:
@@ -103,7 +101,7 @@ On each training read, 50% of windows are selected for a random rotation around 
 
 The same rotation applies to all 128 timesteps and to all three sensor groups: total acceleration, body acceleration, and gyroscope. Paired signs/swaps preserve a proper coordinate rotation. x remains fixed, and vector magnitudes are preserved. These discrete orientations do not cover arbitrary real-world phone placement or reproduce placement-dependent changes in the motion itself.
 
-Transforms operate on copies in physical units before the model normalizes inputs. Labels and stored arrays are unchanged; normalization is still fitted on the original training partition. The training seed controls random sampling. Standard validation, checkpoint selection, and prediction use unaugmented inputs. Noise and missing-data augmentation are not implemented or enabled in this experiment. Resolved augmentation settings are saved in the config, checkpoint, metrics, and W&B run config. Omit the section or set `enabled: false` for a clean run.
+Transforms operate on copies in physical units before the model normalizes inputs. Labels and stored arrays are unchanged; normalization is still fitted on the original training partition. The training seed controls random sampling. Standard validation, checkpoint selection, and prediction use unaugmented inputs. The shared builder also supports angular jitter (`rotation.angle_jitter_degrees`), CNN Gaussian `noise`, and LSTM `jitter`, `scale`, `magnitude_warp`, `time_warp`, and `time_mask`. All are disabled unless enabled in the recipe. CNN noise is scaled by original training standard deviations and preserves total_acc minus body_acc; LSTM jitter adds independent absolute-unit noise to each channel. They are distinct experiments. Transform order is rotation, noise, jitter, scale, magnitude warp, time warp, time mask. Resolved augmentation settings are saved in the config, checkpoint, metrics, and W&B run config. Omit the section or set `enabled: false` for a clean run.
 
 To compare robustness, evaluate both the clean and augmented checkpoints on the same validation inputs at each fixed angle. For example, after training:
 
@@ -169,22 +167,22 @@ ties, exactly like checkpoint selection. The official test set is never used.
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --dry-run
-.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20
+.\.venv\Scripts\python.exe -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20 --dry-run
+.\.venv\Scripts\python.exe -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --dry-run
-.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20
+.venv/bin/python -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20 --dry-run
+.venv/bin/python -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20
 ```
 
 The search covers `learning_rate` (log scale, 1e-4 to 3e-3), `weight_decay` (log
 scale, 1e-6 to 1e-3), and `model.dropout` (0 to 0.5). For CNN-based models
 (`small_cnn`, `lstm_cnn`) it also chooses `model.hidden_channels` from 16/32/64
 and `model.kernel_size` from 3/5/9. The sampler is seeded with the config's `seed`.
-The majority baseline cannot be tuned.
+The LSTM profile uses learning rate 1e-5 to 1e-2, weight decay 1e-6 to 1e-2, hidden sizes 32/64/128/256, layers 1/2/3, and batch sizes 32/64/128. The majority baseline cannot be tuned.
 
 Each study writes to a fresh folder next to the config's `output_dir`, such as
 `outputs/small_cnn_rotation_optuna_1/trial_000/`, containing each trial's normal
@@ -197,16 +195,20 @@ same study and folder:
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
+.\.venv\Scripts\python.exe -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.tune --config configs/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
+.venv/bin/python -m src.tune --config configs/cnn/small_cnn_rotation.yaml --n-trials 20 --storage sqlite:///optuna.db
 ```
 
-Use `--study-name` to choose the study (and folder) name yourself.
+Use `--study-name` to choose the study (and folder) name yourself. Single-model and ensemble studies bind data hashes, configuration, search space, storage, and output directory in `study_manifest.json`. Incompatible or unverified resumes are refused; choose a fresh study name instead of mixing old and new experiments. Trial folders cannot be overwritten.
+
+Grid search and Optuna reuse up to two immutable dataset arrays and their statistics during sequential trials, with a separate transform wrapper per trial. This avoids repeated decompression and statistics computation without saving augmented datasets. The cache is released when the sweep exits.
+
+Ensemble stacking now evaluates with up to five subject-disjoint folds (`subject_grouped_v1`). Its scores are not directly comparable to historical window-level CV scores. Blend-weight selection on the full validation set remains optimistic; use the official test set only after freezing the finalist. The deployed LSTM checkpoints and their equal soft average are unchanged.
 
 ### Grid search
 
@@ -217,19 +219,19 @@ and W&B run. Start with the three-run learning-rate sweep:
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation_lr_grid.yaml --dry-run
-.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn_rotation_lr_grid.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/cnn/small_cnn_rotation_lr_grid.yaml --dry-run
+.\.venv\Scripts\python.exe -m src.train --config configs/cnn/small_cnn_rotation_lr_grid.yaml
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.train --config configs/small_cnn_rotation_lr_grid.yaml --dry-run
-.venv/bin/python -m src.train --config configs/small_cnn_rotation_lr_grid.yaml
+.venv/bin/python -m src.train --config configs/cnn/small_cnn_rotation_lr_grid.yaml --dry-run
+.venv/bin/python -m src.train --config configs/cnn/small_cnn_rotation_lr_grid.yaml
 ```
 
 For the full 81-run search over learning rate, weight decay, channel count, and
-kernel size, use `configs/small_cnn_rotation_grid.yaml` instead. Both configs keep
+kernel size, use `configs/cnn/small_cnn_rotation_grid.yaml` instead. Both configs keep
 rotation probability at 0.5, dropout at 0.1, batch size at 64, and seed at 444;
 each run has a maximum of 50 epochs and early-stopping patience of 10. Reduce any
 grid list to one value to run a smaller staged comparison. The `--dry-run` option
@@ -299,13 +301,13 @@ Run `wandb login` once (see Setup), then train normally. For example:
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.train --config configs/small_cnn.yaml
+.\.venv\Scripts\python.exe -m src.train --config configs/cnn/small_cnn.yaml
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.train --config configs/small_cnn.yaml
+.venv/bin/python -m src.train --config configs/cnn/small_cnn.yaml
 ```
 
 Runs appear in the `human-activity-recognition` project on [wandb.ai](https://wandb.ai), where you can compare parameters and metric curves. Set `entity` to log to a team. Use `mode: offline` to record runs locally without network access (upload later with `wandb sync`). Local W&B run files go to `wandb/`, which is excluded from Git.
@@ -341,10 +343,10 @@ Checks cover signal units/channel order, subject splits, malformed inputs, class
 
 ### Web dashboard
 
-Start the receiver using the command below, then open **http://localhost:8000/**
+Start the server using the command below, then open **http://localhost:8000/**
 on the computer. The dashboard provides a copyable HTTP Push URL, phone setup
 instructions, live sensor rates, window progress, all six model scores, and the
-latest 30 predictions. Choose the computer's Wi-Fi IPv4 address if multiple
+latest 40 predictions. Choose the computer's Wi-Fi IPv4 address if multiple
 network adapters appear in the address suggestions. The URL is editable.
 
 Start and stop recording **in Sensor Logger**; the website monitors incoming data
@@ -356,25 +358,24 @@ clears its live score display. History remains available while the server runs.
 The same Python process serves the dashboard and runs the actual checkpoint;
 there is no frontend build or additional dependency. `GET /api/status` provides
 the bounded session snapshot, polled every 500 ms, and `GET /api/setup` provides
-candidate network addresses. Change `--checkpoint` to select a different model
-and restart the receiver. Stop an existing receiver before starting another on
+candidate network addresses. The CNN/LSTM buttons select the actual backend model for that room. Switching clears old predictions and smoothing votes while retaining sensor buffers and calibration. `--checkpoint` and `--ensemble-config` remain single-choice debugging overrides that require a restart. Stop an existing server before starting another on
 the same port. This is a trusted local-network prototype without authentication;
 do not expose its port to the public internet. It does not persist recordings.
 
 Use **Sensor Logger by Choi Tsz Hei** with its HTTP Push integration. Start the
-receiver from the repository root; it also serves the web dashboard. No additional
+server from the repository root; it also serves the web dashboard. No additional
 packages are needed beyond the project requirements:
 
 Windows (PowerShell):
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.sensor_logger_live --checkpoint outputs/small_cnn/best_model.pt --port 8000
+.\.venv\Scripts\python.exe -m src.sensor_logger_live --model-config configs/live/models.yaml --port 8000
 ```
 
 macOS / Linux:
 
 ```bash
-.venv/bin/python -m src.sensor_logger_live --checkpoint outputs/small_cnn/best_model.pt --port 8000
+.venv/bin/python -m src.sensor_logger_live --model-config configs/live/models.yaml --port 8000
 ```
 
 Connect the laptop and phone to the same Wi-Fi. On Windows use `ipconfig` to find
@@ -397,12 +398,11 @@ allow incoming connections for Python if prompted. On Linux, allow the port in
 your firewall if one is enabled (for example `ufw` or `firewalld`). To check
 connectivity, open `http://LAPTOP_IP:8000/health` in the phone's browser; the
 response should say `ready`. If that fails, check the IP address, firewall, Local
-Network permission, and Wi-Fi client isolation. Stop the receiver with Ctrl+C.
+Network permission, and Wi-Fi client isolation. Stop the server with Ctrl+C.
 
 The free app batches HTTP uploads approximately once per second, independently
 of the 50 Hz sensor sampling. Expect initial results after roughly 3-4 seconds
-and subsequent results roughly once per second. The backend uses 128 samples and
-a default stride of 50. Actual timing depends on sampling and network delivery.
+and new predictions every 25 samples (0.5 s), delivered according to upload timing. The backend uses 128 samples, a default stride of 25, a 2 s vote, and a 1 s dwell. Actual timing depends on sampling and network delivery.
 
 Sensor Logger's calibrated iPhone acceleration and gravity are already in m/s²,
 and gyroscope readings are rad/s. The adapter aligns all three sensors by their
@@ -410,7 +410,7 @@ epoch-nanosecond timestamps, reconstructs total acceleration as acceleration plu
 gravity, and builds `(1,128,9)` windows. It does not apply another g conversion.
 It ignores duplicate/older message IDs, separates device/session state, and
 discards windows interrupted by sensor gaps over 100 ms. This local test server
-keeps at most eight recent sessions in memory and does not save recordings.
+keeps at most eight recent sessions per room in memory. Laptop mode saves a bounded selection of debug windows under ignored `outputs/live_debug`; pass `--debug-dir ''` to disable them. Hosted mode disables debug files.
 
 Standardisation aligns platform conventions, not physical phone placement.
 Apple's filtering is also different from UCI preprocessing. Treat the results as
@@ -422,51 +422,33 @@ References: [HTTP Push protocol](https://github.com/tszheichoi/awesome-sensor-lo
 [units](https://github.com/tszheichoi/awesome-sensor-logger/blob/main/UNITS.md),
 [platform standardisation](https://github.com/tszheichoi/awesome-sensor-logger/blob/main/CROSSPLATFORM.md).
 
+
+## Shared architecture and deployment models
+
+- `src/dataset.py`, `prepare_data.py`, `model.py`, `augmentation.py`, `train.py`, and `inference.py` are shared by both model families.
+- `configs/cnn/`, `configs/lstm/`, and `configs/lstm_cnn/` contain training recipes. `configs/live/models.yaml` defines the web selector. Run commands from the repository root.
+- `data/processed/` is one canonical participant split. `outputs/`, experiment databases, and tracking files stay local and ignored.
+- `models/live/` contains only selected deployment checkpoints: the existing two LSTM specialists and `cnn_rotation.pt`. The original CNN and noise-model checkpoints remain local. [CNN training recipe](configs/cnn/rotation_finalist.yaml) writes to a new output folder; retraining is not needed to run the demo.
+
+The CNN winner has 2,214 parameters and recorded validation macro F1 0.95791. That is not measured live-phone accuracy. Each checkpoint retains its own normalization. Models load once per process and are shared across rooms. The LSTM pair remains the default.
+
+## Hosted container
+
+Build with `docker build -t har-demo .`. To review the hosted flow locally:
+
+```bash
+docker run --rm -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 har-demo
+```
+
+Each visitor receives a private room. The server allows five active rooms, bounds the request pool to eight threads, and serializes model inference across rooms to limit activation memory. Saturated requests return HTTP 503; clients can retry. Room activation checks capacity even for previously created links.
+
+The CPU-only container uses `requirements-live.txt` and includes no training data or experiment outputs. Deployment remains a separate review step: `fly deploy --ha=false`, then verify one machine with `fly status`. Restarting or deploying ends in-memory rooms. The existing `fly.toml` requests 512 MB; measure real-phone traffic before changing that budget. See [demo notes](demo_log.md) for mounting and calibration.
+
 ## Project notes
 
 - [Experiment log](experiment_log.md)
+- [CNN experiments](cnn_log.md)
+- [LSTM experiments](lstm_log.md)
+- [Live demo and placement notes](demo_log.md)
+- [Data preparation](data_preparation.md)
 - Final deadline: December 10, 2026
-
----
-
-## Notes for the final rewrite
-
-Added 2026-12-06. Items in this README that are wrong, stale, or missing, to fix when the project is rewritten. Nothing above has been changed for these yet.
-
-**Broken or outdated paths**
-
-- `Notebooks/cyril-EDA.ipynb` is not in the repo. The folder is `notebooks/` (lowercase) and only `EDA.ipynb` is tracked.
-- Config paths moved. `configs/majority.yaml`, `configs/lstm.yaml`, `configs/lstm_cnn.yaml`, and `configs/small_cnn*.yaml` are now under `configs/cnn/`, `configs/lstm-cnn/`, and `configs/damian-lstm/`. The majority baseline config no longer exists.
-- Output paths like `outputs/small_cnn/best_model.pt` are examples from earlier runs; check they still exist before relying on them.
-- `experiment_log.md` is linked, but `lstm_log.md` (LSTM experiment history) is not.
-
-**Platform**
-
-- Every command is PowerShell-only. macOS (`.venv/bin/python`, `python3 -m venv`, `ipconfig getifaddr en0`) is missing.
-- Setup does not state a Python version. The hosted server uses Python 3.12.
-- The phone steps cover iPhone only (Local Network permission, iOS settings). Android is not covered.
-
-**Live demo: now out of date**
-
-- The hosted site at motion-lab.fly.dev exists and is public. The text calls the server a "trusted local-network prototype" and says not to expose its port. That is still true for the laptop server only. The hosted section is missing entirely.
-- The default live model is the soft-average LSTM pair (`configs/damian-lstm/live/lstm_finalist_soft.yaml`), not the `small_cnn` checkpoint used in the example commands.
-- The dashboard description ("all six model scores", "latest 30 predictions") predates the current page: the 20-second strip, raw score bars, mount check, rest check, calibration button, and the room system.
-- Timing is out of date. Scoring is every 0.5 s (stride 25), with a 2 s majority vote and a 1 s switch delay. The text says a stride of 50 and results about once per second.
-- The setup steps predate the current flow: one pass in Settings, the QR code on the hosted page, and the mount and calibration guidance.
-- The "Standardisation" and "Tap to Test Pushing" steps may have changed in the Sensor Logger app. Verify on a phone before the final version.
-- The live pipeline's post-processing (vote, dwell, rest check, axis remap for the belt mount, calibration) is described only in `demo_log.md`. The README should link there, not repeat it.
-
-**Terminology**
-
-- The README used "receiver" for the program that takes phone data and runs the model. The code, dashboard, and this log now call it the "server". The original wording was restored on 2026-12-06 for the rewrite, so decide which term to keep and make the README, dashboard, and code match.
-
-**Missing overall**
-
-- No section on deployment (`fly deploy --ha=false`, the restart-ends-rooms warning, `Dockerfile`, `fly.toml`, `requirements-live.txt`, `models/live/`).
-- `requirements.txt` now includes `segno` (QR code). The README does not mention it.
-- The phone-placement guidance (belt front, left of belly button, screen out) is missing from the README.
-
-**Unverified claims to recheck**
-
-- "Windows with gaps over 100 ms discarded" and the 128-sample window size in the adapter notes. Confirm against `src/sensor_logger_live.py`.
-- Dataset counts (5,667 / 1,685 / 2,947 windows). Confirm against a fresh `src.prepare_data` run.

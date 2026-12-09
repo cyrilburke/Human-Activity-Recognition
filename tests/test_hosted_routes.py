@@ -271,8 +271,9 @@ class RoomFactoryTests(unittest.TestCase):
 
 class ContainerDependencyTests(unittest.TestCase):
     def test_live_prediction_needs_only_container_packages(self):
-        """The container installs torch, numpy and PyYAML only (requirements-live.txt)."""
+        """Live inference must not import the training-only packages."""
         import subprocess
+        import os
         import sys
         from pathlib import Path
         script = """
@@ -290,7 +291,7 @@ print("ok")
 """
         root = Path(__file__).resolve().parents[1]
         result = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
-                                text=True, timeout=120, env={"PYTHONPATH": str(root), "PATH": ""})
+                                text=True, timeout=120, env={**os.environ, "PYTHONPATH": os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")])})
         self.assertEqual(result.returncode, 0, result.stderr[-800:])
         self.assertIn("ok", result.stdout)
 

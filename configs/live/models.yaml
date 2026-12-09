@@ -1,0 +1,11 @@
+default: lstm_soft
+models:
+  lstm_soft:
+    label: LSTM
+    checkpoints:
+      - models/live/lstm_scale.pt
+      - models/live/lstm_magnitude_warp.pt
+  cnn:
+    label: CNN
+    checkpoints:
+      - models/live/cnn_rotation.pt

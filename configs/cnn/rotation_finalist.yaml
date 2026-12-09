@@ -1,0 +1,24 @@
+model:
+  type: small_cnn
+  hidden_channels: 16
+  kernel_size: 3
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/cnn/rotation_finalist_retrain
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 50
+patience: 10
+learning_rate: 0.0003
+weight_decay: 0.0
+augmentation:
+  rotation:
+    enabled: true
+    probability: 0.5
+wandb:
+  enabled: false
+run_name: cnn_rotation_finalist

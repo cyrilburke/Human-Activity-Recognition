@@ -2,7 +2,7 @@
 
 Personal lab notes for the LSTM half of the HAR project.
 
-I use validation macro-F1 to compare models. 
+I use validation macro-F1 to compare models.
 
 **How to read this:** short dated entries in order. At the top is a plain summary of the paths and a list of the main decisions made.
 
@@ -24,7 +24,7 @@ I ended up with three paths. All start the same way (clean baseline, then one au
 
    Final test macro-F1: **0.907** weighted / **0.902** soft.
 
-Configs live under `configs/damian-lstm/` (path1 / path2 / path3).
+Configs live under `configs/lstm/` (path1 / path2 / path3).
 
 ---
 
@@ -83,7 +83,7 @@ Hardest confusions: Walking vs Walking upstairs, Sitting vs Standing. Lying was 
 
 ## 2026-12-05 - Organized config files (Path 1)
 
-Structured in folders the configs that I will use for LSTM under `configs/damian-lstm/` and removed the other yaml files.
+Structured in folders the configs that I will use for LSTM under `configs/lstm/` and removed the other yaml files.
 
 Added the new augmentation transforms in `src/`, then wired them into training for the training set only. Validation stays clean. One config file per experiment.
 
@@ -149,7 +149,7 @@ Rule: a good mix should beat **scale alone (0.935)** without wrecking a class. S
   - ++batch size++: 32, 64, or 128
 - Fixed: 20 epochs, patience 5, seed 444, scale-only augmentation
 - Study: `lstm_scale_optuna`; storage `sqlite:///optuna_lstm_scale.db`
-- Config: `configs/damian-lstm/path1/optuna/lstm_scale_optuna.yaml`
+- Config: `configs/lstm/path1/optuna/lstm_scale_optuna.yaml`
 
 Best validation macro-F1 **0.975** (trial 20). Untuned scale was 0.935.
 
@@ -181,7 +181,7 @@ Best validation macro-F1 **0.975** (trial 20). Untuned scale was 0.935.
   - ++batch size++: 32, 64, or 128
 - Fixed: 20 epochs, patience 5, seed 444, C2
 - Study: `lstm_c2_optuna`; storage `sqlite:///optuna_lstm_c2.db`
-- Config: `configs/damian-lstm/path1/optuna/lstm_c2_optuna.yaml`
+- Config: `configs/lstm/path1/optuna/lstm_c2_optuna.yaml`
 
 Best validation macro-F1 **0.980** (trial 37). Untuned C2 was 0.936.
 
@@ -270,7 +270,7 @@ Per-class test F1 (scale):
 
 **Reading:** C2 still wins Path 1 on test (**0.897** t37; t31 0.899 side-by-side). Scale alone after the same Optuna + multi-seed pipeline lands at **0.891** (t25 freeze) / 0.882 (t20). Scale helps Sitting a bit vs C2 t37 (0.786 vs 0.706) but loses on the walking classes and overall. Same large val → test gap (~0.08). Path 1 reported freeze stays **C2 t37**; scale alone was a fair try but does not beat compose.
 
-Configs: `configs/damian-lstm/path1/testing/lstm_s2_t{37,31}.yaml`, `lstm_scale_s2_t{20,25}.yaml`  
+Configs: `configs/lstm/path1/testing/lstm_s2_t{37,31}.yaml`, `lstm_scale_s2_t{20,25}.yaml`
 Reports: `outputs/lstm_s2_t{37,31}_seed444/test_metrics.json`, `outputs/lstm_scale_s2_t{20,25}_seed444/test_metrics.json`
 
 ---
@@ -285,9 +285,9 @@ Reports: `outputs/lstm_s2_t{37,31}_seed444/test_metrics.json`, `outputs/lstm_sca
 
 I measured error correlation (low = different mistakes) and soft-average F1 on validation.
 
-Best story: **scale + magnitude warp**  
+Best story: **scale + magnitude warp**
 
-- Error correlation ~0.16 (good)  
+- Error correlation ~0.16 (good)
 - Soft average F1 **0.959** (beats composed C2’s 0.936)
 
 Also interesting: **magnitude warp + time mask** (very low correlation ~0.09, soft average 0.939).
@@ -341,7 +341,7 @@ Two studies (one per kept pair). Each trial trains both specialists with the sam
   - ++seed++: 444 or 777
 - Fixed: 20 epochs, patience 5; each specialist keeps its own augmentation.
 - Studies: `lstm_p2_ens_scale_magwarp_optuna`, `lstm_p2_ens_magwarp_timemask_optuna`; storage `sqlite:///optuna_lstm_p2.db`
-- Configs: `configs/damian-lstm/path2/optuna/lstm_p2_optuna_scale_magwarp.yaml`, `lstm_p2_optuna_magwarp_timemask.yaml`
+- Configs: `configs/lstm/path2/optuna/lstm_p2_optuna_scale_magwarp.yaml`, `lstm_p2_optuna_magwarp_timemask.yaml`
 
 **scale + magnitude warp**
 
@@ -406,7 +406,7 @@ Per-class test F1 (stack):
 
 **Reading:** all four beat Path 1’s test (0.897). Soft average beat stack on test for every candidate (val had favored stack). Biggest val → test drop still ~0.07. Path 2 freeze stays scale+mag-warp **#12**.
 
-Reports: `outputs/lstm_p2_official_test/{sm_t12,mt_t33,mt_t31,sm_t32}/test_metrics.json`  
+Reports: `outputs/lstm_p2_official_test/{sm_t12,mt_t33,mt_t31,sm_t32}/test_metrics.json`
 Checkpoints: `outputs/lstm_p2_ens_scale_magwarp_optuna/trial_012/{scale,magnitude_warp}/best_model.pt`
 
 ---
@@ -432,7 +432,7 @@ Four studies (soft + weighted × two pairs). Each trial trains both specialists 
   - ++seed++: 444 or 777
 - Fixed: 20 epochs, patience 5; each specialist keeps its own augmentation
 - Studies: `lstm_p3_ens_scale_magwarp_{soft,weighted}`, `lstm_p3_ens_magwarp_timemask_{soft,weighted}`; storage `sqlite:///optuna_lstm_p3.db`
-- Configs: `configs/damian-lstm/path3/optuna/lstm_p3_optuna_{scale_magwarp,magwarp_timemask}_{soft,weighted}.yaml`
+- Configs: `configs/lstm/path3/optuna/lstm_p3_optuna_{scale_magwarp,magwarp_timemask}_{soft,weighted}.yaml`
 
 **Top trials:**
 
@@ -469,7 +469,7 @@ Per-class test F1:
 | mt_soft_t30     | soft     | 0.967 | 0.934 | 0.939 | 0.698 | 0.792 | 0.981 |
 | mt_weighted_t34 | weighted | 0.964 | 0.917 | 0.938 | 0.693 | 0.803 | 0.974 |
 
-**Path 3 freeze:** scale+magwarp weighted trial **#6**, test **0.907** (w_scale=0.55).  
+**Path 3 freeze:** scale+magwarp weighted trial **#6**, test **0.907** (w_scale=0.55).
 `outputs/lstm_p3_ens_scale_magwarp_weighted/trial_006/`
 
 ---

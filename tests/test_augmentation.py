@@ -88,7 +88,7 @@ class AugmentationTests(unittest.TestCase):
                    {"rotation": {"probability": "0.5"}},
                    {"rotation": {"enabled": "false"}},
                    {"rotation": {"probabilty": 0.5}},
-                   {"noise": {"enabled": True}}, {"rotation": None})
+                   {"unknown_transform": {"enabled": True}}, {"rotation": None})
         for config in invalid:
             with self.subTest(config=config), self.assertRaises(ValueError):
                 resolve_augmentation(config)
@@ -116,9 +116,9 @@ class AugmentationTests(unittest.TestCase):
 
     def test_rotation_configs_share_data_and_keep_separate_outputs(self):
         root = Path(__file__).resolve().parents[1] / "configs"
-        # Tracked YAML configs are under configs/damian-lstm/ (LSTM track).
-        baseline = yaml.safe_load((root / "damian-lstm" / "path1" / "baseline" / "lstm.yaml").read_text())
-        augmented = yaml.safe_load((root / "damian-lstm" / "path1" / "individual-aug" / "lstm_rotation.yaml").read_text())
+        # Tracked YAML configs are under configs/lstm/ (LSTM track).
+        baseline = yaml.safe_load((root / "lstm" / "path1" / "baseline" / "lstm.yaml").read_text())
+        augmented = yaml.safe_load((root / "lstm" / "path1" / "individual-aug" / "lstm_rotation.yaml").read_text())
         self.assertNotEqual(baseline["output_dir"], augmented["output_dir"])
         self.assertEqual(augmented["data"], baseline["data"])
         self.assertEqual(augmented["model"]["type"], baseline["model"]["type"])

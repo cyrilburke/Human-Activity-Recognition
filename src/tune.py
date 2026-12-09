@@ -1,13 +1,75 @@
 """Tune HAR hyperparameters with Optuna; trials maximize validation macro F1 via run_training."""
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
+import uuid
 
+from src.dataset import reuse_datasets
 from src.train import load_config, next_grid_folder, run_training, tracking_run
 
 CNN_MODELS = {"small_cnn", "lstm_cnn", "cnn-lstm"}
 TRAINABLE_MODELS = CNN_MODELS | {"lstm"}
+STUDY_METADATA_KEY = "har_experiment_v1"
+
+
+def experiment_signature(base, space):
+    """Identify experiment settings and file contents, independent of tracking."""
+    config = copy.deepcopy(base)
+    for key in ("output_dir", "run_name", "wandb", "grid_search"):
+        config.pop(key, None)
+    for key in ("train_file", "validation_file"):
+        digest = hashlib.sha256()
+        with Path(config["data"][key]).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        config["data"][key] = {"sha256": digest.hexdigest()}
+    details = {"config": config, "search_space": space}
+    encoded = json.dumps(details, sort_keys=True, separators=(",", ":"))
+    return {"sha256": hashlib.sha256(encoded.encode()).hexdigest(), "details": details}
+
+
+def storage_identity(storage):
+    """Hash the database address without writing credentials to the manifest."""
+    if storage is None:
+        return None
+    from sqlalchemy.engine import make_url
+    url = make_url(storage)
+    if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
+        url = url.set(database=str(Path(url.database).resolve()))
+    return hashlib.sha256(url.render_as_string(hide_password=False).encode()).hexdigest()
+
+
+def prepare_study(study, study_dir, storage, signature):
+    """Bind database and outputs together; fail closed on incompatible resumes."""
+    study_dir = Path(study_dir)
+    manifest_path = study_dir / "study_manifest.json"
+    expected = {"version": 1, "study_name": study.study_name,
+                "storage": storage_identity(storage),
+                "output_dir": str(study_dir.resolve()), "experiment": signature}
+    saved = study.user_attrs.get(STUDY_METADATA_KEY)
+    if saved is not None:
+        if any(saved.get(key) != value for key, value in expected.items()):
+            raise ValueError("Study settings, data, storage, or output location changed; "
+                             "use a new --study-name for a new experiment.")
+        if not manifest_path.is_file():
+            raise ValueError("Study output manifest is missing; restore the original outputs "
+                             "or use a new --study-name.")
+        if json.loads(manifest_path.read_text(encoding="utf-8")) != saved:
+            raise ValueError("Output manifest does not match this database study; "
+                             "use a new --study-name.")
+        return
+    if study.trials or study_dir.exists():
+        raise ValueError("Cannot attach a new or unverified study to existing trials or outputs; "
+                         "use a new --study-name and an unused output folder.")
+    # The UUID also detects a database deleted and recreated at the same address.
+    manifest = {**expected, "study_id": str(uuid.uuid4())}
+    study_dir.mkdir(parents=True, exist_ok=False)
+    with manifest_path.open("x", encoding="utf-8") as stream:
+        json.dump(manifest, stream, indent=2)
+        stream.write("\n")
+    study.set_user_attr(STUDY_METADATA_KEY, manifest)
 
 
 def search_space(model_type):
@@ -21,6 +83,8 @@ def search_space(model_type):
         space["model.num_layers"] = {"type": "categorical", "choices": [1, 2, 3]}
         space["batch_size"] = {"type": "categorical", "choices": [32, 64, 128]}
     if model_type in CNN_MODELS:
+        space["learning_rate"].update(low=1e-4, high=3e-3)
+        space["weight_decay"].update(high=1e-3)
         space["model.hidden_channels"] = {"type": "categorical", "choices": [16, 32, 64]}
         space["model.kernel_size"] = {"type": "categorical", "choices": [3, 5, 9]}
     return space
@@ -110,7 +174,7 @@ def log_optuna_study_start(base_config, settings, study_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/damian-lstm/path1/optuna/lstm_c2_optuna.yaml")
+    parser.add_argument("--config", default="configs/lstm/path1/optuna/lstm_c2_optuna.yaml")
     parser.add_argument("--n-trials", type=int, default=20)
     parser.add_argument("--study-name", help="Default: fresh numbered name, or the config name with --storage")
     parser.add_argument("--storage", help="Optuna storage URL for resumable studies, e.g. sqlite:///optuna.db")
@@ -175,20 +239,29 @@ def main():
             "Optuna is not installed. Install requirements.txt with your training Python environment."
         ) from exc
 
-    log_optuna_study_start(base, settings, study_dir)
 
     def objective(trial):
         config, run_name = trial_config(base, sample_params(trial, space), study_dir, trial.number)
+        # Reserve the directory before run_training's exist_ok=True can reuse it.
+        try:
+            Path(config["output_dir"]).mkdir(exist_ok=False)
+        except FileExistsError as exc:
+            raise ValueError(f"Trial output already exists: {config['output_dir']}; "
+                             "refusing to overwrite it. Use a new --study-name.") from exc
         print(f"\nTrial {trial.number}: {run_name}", flush=True)
         metrics = run_training(config, run_name=run_name)
         trial.set_user_attr("validation_loss", metrics["best_validation"]["loss"])
         trial.set_user_attr("output_dir", config["output_dir"])
         return metrics["best_validation"]["macro_f1"]
 
+    signature = experiment_signature(base, space)
     study = optuna.create_study(study_name=study_name, storage=args.storage, direction="maximize",
                                 load_if_exists=bool(args.storage),
-                                sampler=optuna.samplers.TPESampler(seed=sampler_seed))
-    study.optimize(objective, n_trials=args.n_trials)
+                                sampler=optuna.samplers.TPESampler(seed=int(base.get("seed", 444))))
+    prepare_study(study, study_dir, args.storage, signature)
+    log_optuna_study_start(base, settings, study_dir)
+    with reuse_datasets():
+        study.optimize(objective, n_trials=args.n_trials)
     winner = best_trial(study)
     if winner is None:
         print("No completed trials.")
