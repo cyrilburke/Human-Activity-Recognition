@@ -1,0 +1,161 @@
+{
+  "source": "outputs/small_cnn_rotation_grid_1/best_model.pt",
+  "source_branch": "cnn",
+  "source_code_commit": "763eafc13df7ff1cb8a75cd51a1d66f2671217cc",
+  "note": "Existing local grid winner promoted unchanged; code commit records the integration source, not an asserted training commit. Validation scores do not measure live-phone accuracy.",
+  "sha256": "ebc5a1878a9004b803147223b9804809ef47830b9da369f8bd43e065d6bab738",
+  "bytes": 14391,
+  "model_config": {
+    "type": "small_cnn",
+    "hidden_channels": 16,
+    "kernel_size": 3,
+    "dropout": 0.1
+  },
+  "parameter_count": 2214,
+  "augmentation": {
+    "rotation": {
+      "enabled": true,
+      "probability": 0.5
+    }
+  },
+  "validation_metrics": {
+    "accuracy": 0.9578635014836795,
+    "macro_f1": 0.9579127486201512,
+    "confusion_matrix": [
+      [
+        311,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        4,
+        249,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        19,
+        0,
+        219,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        256,
+        17,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        29,
+        272,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        307
+      ]
+    ],
+    "classification_report": {
+      "Walking": {
+        "precision": 0.9311377245508982,
+        "recall": 0.9936102236421726,
+        "f1-score": 0.9613601236476044,
+        "support": 313.0
+      },
+      "Walking upstairs": {
+        "precision": 0.9920318725099602,
+        "recall": 0.9841897233201581,
+        "f1-score": 0.9880952380952381,
+        "support": 253.0
+      },
+      "Walking downstairs": {
+        "precision": 1.0,
+        "recall": 0.9201680672268907,
+        "f1-score": 0.9584245076586433,
+        "support": 238.0
+      },
+      "Sitting": {
+        "precision": 0.8982456140350877,
+        "recall": 0.9377289377289377,
+        "f1-score": 0.9175627240143369,
+        "support": 273.0
+      },
+      "Standing": {
+        "precision": 0.9411764705882353,
+        "recall": 0.9036544850498339,
+        "f1-score": 0.9220338983050848,
+        "support": 301.0
+      },
+      "Lying down": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 307.0
+      },
+      "accuracy": 0.9578635014836795,
+      "macro avg": {
+        "precision": 0.9604319469473636,
+        "recall": 0.9565585728279987,
+        "f1-score": 0.9579127486201512,
+        "support": 1685.0
+      },
+      "weighted avg": {
+        "precision": 0.9590180070077678,
+        "recall": 0.9578635014836795,
+        "f1-score": 0.9578787381651613,
+        "support": 1685.0
+      }
+    },
+    "class_names": [
+      "Walking",
+      "Walking upstairs",
+      "Walking downstairs",
+      "Sitting",
+      "Standing",
+      "Lying down"
+    ],
+    "loss": 0.23484408406192542
+  },
+  "training_subjects": [
+    5,
+    6,
+    7,
+    11,
+    14,
+    15,
+    16,
+    17,
+    19,
+    21,
+    22,
+    25,
+    26,
+    27,
+    28,
+    30
+  ],
+  "validation_subjects": [
+    1,
+    3,
+    8,
+    23,
+    29
+  ],
+  "recipe": "configs/cnn/rotation_finalist.yaml"
+}

@@ -1,4 +1,5 @@
 """Train-time transforms for HAR windows in physical units, before normalization."""
+import math
 import torch
 import torch.nn.functional as F
 
@@ -6,6 +7,7 @@ from src.dataset import NUM_CHANNELS, WINDOW_SIZE
 
 AUGMENTATION_SECTIONS = (
     "rotation",
+    "noise",
     "jitter",
     "scale",
     "magnitude_warp",
@@ -86,21 +88,143 @@ class Compose:
         return x
 
 
-class RandomYZRotation:
-    """Keep x fixed; randomly rotate y/z in a fraction of training windows.
+def rotate_yz_degrees(x: torch.Tensor, degrees: float) -> torch.Tensor:
+    """Apply one rotation around x to every timestep and sensor group."""
+    if x.shape != (WINDOW_SIZE, NUM_CHANNELS):
+        raise ValueError("Expected one window with shape (128, 9)")
+    if not math.isfinite(degrees):
+        raise ValueError("degrees must be finite")
 
-    Conditional on augmentation, each nonidentity rotation has probability 1/3.
-    Sampling uses PyTorch's RNG, seeded by training and by DataLoader workers.
+    angle = math.radians(degrees)
+    cosine = math.cos(angle)
+    sine = math.sin(angle)
+
+    # Shape: timesteps, sensor groups, axes.
+    vectors = x.reshape(WINDOW_SIZE, 3, 3)
+    rotated = vectors.clone()
+
+    rotated[..., 1] = cosine * vectors[..., 1] - sine * vectors[..., 2]
+    rotated[..., 2] = sine * vectors[..., 1] + cosine * vectors[..., 2]
+
+    return rotated.reshape_as(x)
+
+
+class RandomYZRotation:
+    """Keep x fixed; apply quarter turns with optional angular jitter.
+
+    Selected windows choose a base rotation of 90, 180, or 270 degrees
+    with equal probability. One optional offset is applied consistently
+    across the entire window and all sensor groups.
     """
 
-    def __init__(self, probability=0.5):
-        self.probability = _validate_probability("rotation", probability)
+    def __init__(self, probability=0.5, angle_jitter_degrees=0.0):
+        if not 0 <= probability <= 1:
+            raise ValueError("rotation probability must be between 0 and 1")
+
+        if (
+            isinstance(angle_jitter_degrees, bool)
+            or not isinstance(angle_jitter_degrees, (int, float))
+            or not math.isfinite(angle_jitter_degrees)
+            or not 0 <= angle_jitter_degrees <= 45
+        ):
+            raise ValueError(
+                "angle_jitter_degrees must be a finite number between 0 and 45"
+            )
+
+        self.probability = probability
+        self.angle_jitter_degrees = float(angle_jitter_degrees)
 
     def __call__(self, x):
-        if not _chance(self.probability):
+        if self.probability == 0:
             return x
+        if self.probability < 1 and torch.rand(()).item() >= self.probability:
+            return x
+
         turns = int(torch.randint(1, 4, ()).item())
-        return rotate_yz_window(x, turns)
+        rotated = rotate_yz_window(x, turns)
+
+        # Preserve the original behavior and random draws when jitter is off.
+        if self.angle_jitter_degrees == 0:
+            return rotated
+
+        offset = (
+            2.0 * torch.rand(()).item() - 1.0
+        ) * self.angle_jitter_degrees
+
+        return rotate_yz_degrees(rotated, offset)
+
+
+class RandomGaussianNoise:
+    """Add small sensor noise while preserving total_acc - body_acc."""
+
+    def __init__(self, training_std, probability=0.25, std_ratio=0.005):
+        for name, value in (
+            ("probability", probability),
+            ("std_ratio", std_ratio),
+        ):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                raise ValueError(
+                    f"noise {name} must be a finite nonnegative number"
+                )
+
+        if probability > 1:
+            raise ValueError("noise probability must be between 0 and 1")
+
+        training_std = torch.as_tensor(
+            training_std, dtype=torch.float32
+        ).clone()
+
+        if (
+            training_std.shape != (NUM_CHANNELS,)
+            or not torch.isfinite(training_std).all()
+            or (training_std < 0).any()
+        ):
+            raise ValueError(
+                "training_std must contain nine finite nonnegative values"
+            )
+
+        self.probability = float(probability)
+        self.std_ratio = float(std_ratio)
+
+        # Use body acceleration to scale acceleration noise.
+        self.acc_std = training_std[3:6] * self.std_ratio
+        self.gyro_std = training_std[6:9] * self.std_ratio
+
+    def __call__(self, x):
+        if x.shape != (WINDOW_SIZE, NUM_CHANNELS):
+            raise ValueError("Expected one window with shape (128, 9)")
+
+        if self.probability == 0 or self.std_ratio == 0:
+            return x
+
+        if self.probability < 1 and torch.rand(()).item() >= self.probability:
+            return x
+
+        acceleration_noise = torch.randn(
+            (WINDOW_SIZE, 3),
+            dtype=x.dtype,
+            device=x.device,
+        ) * self.acc_std.to(x)
+
+        gyroscope_noise = torch.randn(
+            (WINDOW_SIZE, 3),
+            dtype=x.dtype,
+            device=x.device,
+        ) * self.gyro_std.to(x)
+
+        noisy = x.clone()
+
+        # Share acceleration noise so the implied gravity is preserved.
+        noisy[:, 0:3] += acceleration_noise
+        noisy[:, 3:6] += acceleration_noise
+        noisy[:, 6:9] += gyroscope_noise
+
+        return noisy
 
 
 class RandomJitter:
@@ -217,18 +341,43 @@ def resolve_augmentation(config=None):
         config = {}
     if not isinstance(config, dict) or set(config) - set(AUGMENTATION_SECTIONS):
         raise ValueError(
-            "augmentation supports only rotation, jitter, scale, "
+            "augmentation supports only rotation, noise, jitter, scale, "
             "magnitude_warp, time_warp, and time_mask sections"
         )
 
     rotation = config.get("rotation", {})
-    if not isinstance(rotation, dict) or set(rotation) - {"enabled", "probability"}:
-        raise ValueError("augmentation.rotation supports only enabled and probability")
+    if not isinstance(rotation, dict) or set(rotation) - {"enabled", "probability", "angle_jitter_degrees"}:
+        raise ValueError("augmentation.rotation supports enabled, probability, and angle_jitter_degrees")
     rotation_enabled = _validate_enabled("augmentation.rotation", rotation.get("enabled", False))
     rotation_probability = _validate_probability(
         "augmentation.rotation", rotation.get("probability", 0.5)
     )
-    RandomYZRotation(rotation_probability)
+    angle_jitter = rotation.get("angle_jitter_degrees", 0.0)
+    RandomYZRotation(rotation_probability, angle_jitter)
+
+    noise = config.get("noise", {})
+    allowed_noise = {"enabled", "probability", "std_ratio"}
+
+    if not isinstance(noise, dict) or set(noise) - allowed_noise:
+        raise ValueError(
+            "augmentation.noise supports only enabled, probability, "
+            "and std_ratio"
+        )
+
+    noise_enabled = noise.get("enabled", False)
+    noise_probability = noise.get("probability", 0.25)
+    noise_std_ratio = noise.get("std_ratio", 0.005)
+
+    if not isinstance(noise_enabled, bool):
+        raise ValueError("augmentation.noise.enabled must be true or false")
+
+    # Validate settings here; real training scales are supplied in train.py.
+    RandomGaussianNoise(
+        training_std=[1.0] * NUM_CHANNELS,
+        probability=noise_probability,
+        std_ratio=noise_std_ratio,
+    )
+
 
     jitter = config.get("jitter", {})
     if not isinstance(jitter, dict) or set(jitter) - {"enabled", "probability", "std"}:
@@ -301,7 +450,10 @@ def resolve_augmentation(config=None):
     RandomTimeMask(time_mask_probability, max_width, num_masks)
 
     return {
-        "rotation": {"enabled": rotation_enabled, "probability": rotation_probability},
+        "rotation": {"enabled": rotation_enabled, "probability": rotation_probability,
+                     "angle_jitter_degrees": float(angle_jitter)},
+        "noise": {"enabled": noise_enabled, "probability": float(noise_probability),
+                  "std_ratio": float(noise_std_ratio)},
         "jitter": {
             "enabled": jitter_enabled,
             "probability": jitter_probability,
@@ -334,7 +486,7 @@ def resolve_augmentation(config=None):
     }
 
 
-def build_augmentation(resolved):
+def build_augmentation(resolved, training_std=None):
     """Build the train-only transform from a resolved augmentation config.
 
     Returns None when nothing is enabled. A single enabled transform is returned
@@ -343,7 +495,12 @@ def build_augmentation(resolved):
     transforms = []
     rotation = resolved["rotation"]
     if rotation["enabled"]:
-        transforms.append(RandomYZRotation(rotation["probability"]))
+        transforms.append(RandomYZRotation(rotation["probability"], rotation["angle_jitter_degrees"]))
+    noise = resolved["noise"]
+    if noise["enabled"]:
+        if training_std is None:
+            raise ValueError("Gaussian noise requires original training standard deviations")
+        transforms.append(RandomGaussianNoise(training_std, noise["probability"], noise["std_ratio"]))
     jitter = resolved["jitter"]
     if jitter["enabled"]:
         transforms.append(RandomJitter(jitter["probability"], jitter["std"]))

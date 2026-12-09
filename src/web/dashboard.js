@@ -8,7 +8,7 @@ const bars = new Map();
 const onLanPage = !['localhost', '127.0.0.1'].includes(location.hostname);
 // Hosted site: each visitor's page lives at /r/<code>; the code goes with every request.
 const ROOM = (location.pathname.match(/^\/r\/([a-z0-9]{8})\/?$/i) || [])[1]?.toLowerCase() || '';
-let sessionEnded = false;
+let sessionEnded = false, switchingModel = false, modelGeneration = 0;
 const pct = (n) => `${Math.round(n * 100)}%`;
 const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
 const secs = (n) => `${Number(n.toFixed(1))} s`;
@@ -236,18 +236,30 @@ function renderModelToggle() {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = model.label;
-    button.disabled = !model.available;
+    button.disabled = !model.available || switchingModel;
     button.title = model.available ? model.label : (model.reason || 'Coming later');
     button.setAttribute('aria-pressed', String(model.id === active));
     if (model.id === active) button.classList.add('active');
     if (model.available) button.addEventListener('click', async () => {
+      if (switchingModel || model.id === state.active_model_id) return;
+      switchingModel = true;
+      modelGeneration++;
+      toggleSignature = '';
+      renderModelToggle();
       try {
         const payload = await post('/api/model', {id: model.id});
         state.active_model_id = payload.active_model_id;
+        state.model = payload.label;
+        state.sessions = []; // old model's scores must not remain under the new label
         toggleSignature = '';
         render();
       } catch (error) {
         $('model-hint').textContent = error.message || 'Could not switch model.';
+      } finally {
+        switchingModel = false;
+        modelGeneration++;
+        toggleSignature = '';
+        renderModelToggle();
       }
     });
     return button;
@@ -291,7 +303,10 @@ async function poll() {
   if (sessionEnded) return;
   try {
     // A hidden tab keeps updating but does not keep its room's slot (touch=0).
-    state = await get(document.hidden ? '/api/status?touch=0' : '/api/status');
+    const generation = modelGeneration;
+    const snapshot = await get(document.hidden ? '/api/status?touch=0' : '/api/status');
+    if (switchingModel || generation !== modelGeneration) return;
+    state = snapshot;
     online = true;
     render();
   } catch {

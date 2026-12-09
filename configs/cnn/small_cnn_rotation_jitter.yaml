@@ -1,0 +1,29 @@
+# Quarter-turn rotations with an additional uniform +/-10 degree offset.
+wandb:
+  enabled: true
+  project: human-activity-recognition
+  # entity: optional team/user
+  # mode: online | offline | disabled
+model:
+  type: small_cnn
+  hidden_channels: 32
+  kernel_size: 5
+  dropout: 0.1
+data:
+  train_file: data/processed/train.npz
+  validation_file: data/processed/validation.npz
+output_dir: outputs/small_cnn_rotation_jitter
+seed: 444
+device: auto
+num_threads: 4
+batch_size: 64
+epochs: 20
+patience: 5
+learning_rate: 0.0001
+weight_decay: 0.0001
+run_name: small_cnn_yz_rotation_jitter10
+augmentation:
+  rotation:
+    enabled: true
+    probability: 0.5
+    angle_jitter_degrees: 10.0

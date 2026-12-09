@@ -7,7 +7,7 @@ import numpy as np
 import yaml
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.neural_network import MLPClassifier
 
 from src.dataset import CLASS_NAMES, HARDataset
@@ -35,11 +35,20 @@ def best_blend_weight(pa, pb, y, grid=None):
     return best_w, best_f1
 
 
-def stack_cv_f1(pa, pb, y, kind="logit", seed=444):
+def subject_folds(y, subjects, seed=444):
+    if subjects is None or np.asarray(subjects).shape != np.asarray(y).shape:
+        raise ValueError("Stacking requires aligned subject IDs")
+    count = min(5, len(np.unique(subjects)))
+    if count < 2:
+        raise ValueError("Stacking requires at least two validation subjects")
+    splitter = StratifiedGroupKFold(n_splits=count, shuffle=True, random_state=seed)
+    return list(splitter.split(np.zeros(len(y)), y, groups=subjects))
+
+
+def stack_cv_f1(pa, pb, y, kind="logit", seed=444, *, subjects=None):
     feats = np.concatenate([pa, pb], axis=1)
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
     preds = np.zeros(len(y), dtype=int)
-    for tr, te in skf.split(feats, y):
+    for tr, te in subject_folds(y, subjects, seed):
         if kind == "logit":
             clf = LogisticRegression(max_iter=2000, solver="lbfgs", C=1.0)
         else:
@@ -48,8 +57,7 @@ def stack_cv_f1(pa, pb, y, kind="logit", seed=444):
                 activation="relu",
                 max_iter=400,
                 random_state=seed,
-                early_stopping=True,
-                validation_fraction=0.15,
+                early_stopping=False,
             )
         clf.fit(feats[tr], y[tr])
         preds[te] = clf.predict(feats[te])
@@ -98,8 +106,8 @@ def run_ensemble(config):
     weighted_metrics = classification_metrics(y, weighted.argmax(1))
 
     seed = int(config.get("seed", 444))
-    stack_f1, stack_pred = stack_cv_f1(pa, pb, y, kind="logit", seed=seed)
-    mlp_f1, mlp_pred = stack_cv_f1(pa, pb, y, kind="mlp", seed=seed)
+    stack_f1, stack_pred = stack_cv_f1(pa, pb, y, kind="logit", seed=seed, subjects=val.subjects)
+    mlp_f1, mlp_pred = stack_cv_f1(pa, pb, y, kind="mlp", seed=seed, subjects=val.subjects)
 
     names = [m["name"] for m in members]
     best_member = max(member_metrics[n]["macro_f1"] for n in names)
@@ -127,7 +135,7 @@ def run_ensemble(config):
         "stack_logit_cv": {
             "macro_f1": stack_f1,
             "lift_vs_best_member": stack_f1 - best_member,
-            "note": "5-fold cross-validation on validation concatenated probabilities",
+            "note": "Up to 5 subject-disjoint folds on validation concatenated probabilities",
             "classification_report": classification_metrics(y, stack_pred)[
                 "classification_report"
             ],
@@ -135,12 +143,13 @@ def run_ensemble(config):
         "stack_mlp_cv": {
             "macro_f1": mlp_f1,
             "lift_vs_best_member": mlp_f1 - best_member,
-            "note": "5-fold cross-validation on validation; multilayer perceptron (32)",
+            "note": "Up to 5 subject-disjoint folds on validation; multilayer perceptron (32)",
             "classification_report": classification_metrics(y, mlp_pred)[
                 "classification_report"
             ],
         },
         "primary_method": "soft_average",
+        "stack_cv_protocol": "subject_grouped_v1",
         "best_validation": soft_metrics,
         "class_names": list(CLASS_NAMES),
         "compose": ensemble.get("compose"),
@@ -155,7 +164,7 @@ def main():
     parser.add_argument("--config", required=True, help="Ensemble YAML config")
     args = parser.parse_args()
 
-    config = yaml.safe_load(Path(args.config).read_text())
+    config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     output_dir = Path(config["output_dir"])
     if output_dir.exists() and any(output_dir.iterdir()):
         raise FileExistsError(

@@ -88,6 +88,9 @@ class RoomRegistry:
             if entry is None:
                 return None
             if touch:
+                if not self._is_active(entry, now) and sum(
+                        self._is_active(item, now) for item in self.rooms.values()) >= self.max_active:
+                    raise RoomsFull()
                 entry[2] = now
             return entry[0]
 

@@ -1,5 +1,5 @@
 # Laptop live demo: soft-average ensemble of the trial 012 scale and magnitude_warp LSTMs.
-# Default for src.sensor_logger_live (--ensemble-config).
+# Optional experiment-output override via --ensemble-config; the default uses models.yaml.
 
 ensemble:
   members:

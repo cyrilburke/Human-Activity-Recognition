@@ -8,7 +8,7 @@ Implementation diary for the Sensor Logger live app.
 
 ## Plain Summary of the Live Pipeline
 
-The model is unchanged: a soft average of two LSTM specialists (scale and magnitude warp, Optuna trial 012, official test macro-F1 0.922). Config: `configs/damian-lstm/live/lstm_finalist_soft.yaml`.
+The model is unchanged: a soft average of two LSTM specialists (scale and magnitude warp, Optuna trial 012, official test macro-F1 0.922). Config: `configs/live/lstm_finalist_soft.yaml`.
 
 The model answers "what does this 2.56 s window look like?". The app then decides "what should the screen say now?" with these steps:
 
@@ -102,7 +102,7 @@ In the no-remap row, 45% of standing windows read as Sitting, which is what I sa
 
 - Each visitor gets a private room with an 8-character code, its own live page, and its own push URL.
 - Five rooms can be in use at once. A room holds a slot while its phone streams or its page checks in (within 2 minutes). It ends after 30 idle minutes.
-- Same model, read from tracked copies in `models/live/` (`configs/damian-lstm/live/lstm_finalist_soft_hosted.yaml`).
+- Same model, read from tracked copies in `models/live/` (`configs/live/lstm_finalist_soft_hosted.yaml`).
 - Hosting: Fly.io, one `shared-cpu-1x` machine with 512 MB in `iad`. Container `python:3.12-slim` with CPU-only PyTorch (image about 257 MB, about 220 MB in use).
 - Deploy bug: the server crashed on start because the soft average imported the offline evaluation code, which needs scikit-learn. The container doesn't install scikit-learn.
 - Fix: the soft average is now plain numpy (mean of the two probability vectors, then argmax). Same predictions, no scikit-learn import.

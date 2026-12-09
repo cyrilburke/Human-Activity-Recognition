@@ -1,4 +1,4 @@
-# Single-aug experiment vs configs/damian-lstm/path1/baseline/lstm.yaml (A0 defaults).
+# Single-aug experiment vs configs/lstm/path1/baseline/lstm.yaml (A0 defaults).
 
 wandb:
   enabled: true

@@ -29,8 +29,8 @@ CLASS_KEYS = (
 
 
 def load_run(path: Path):
-    metrics = json.loads((path / "metrics.json").read_text())
-    history = json.loads((path / "history.json").read_text())
+    metrics = json.loads((path / "metrics.json").read_text(encoding="utf-8"))
+    history = json.loads((path / "history.json").read_text(encoding="utf-8"))
     return metrics, history
 
 

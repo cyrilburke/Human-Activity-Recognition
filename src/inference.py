@@ -43,7 +43,8 @@ def predict_probabilities(model, windows, batch_size=64, device=None):
     batches = []
     with torch.inference_mode():
         for start in range(0, len(windows), batch_size):
-            x = torch.from_numpy(windows[start:start + batch_size]).to(device)
+            batch = windows[start:start + batch_size]
+            x = torch.from_numpy(batch.copy() if not batch.flags.writeable else batch).to(device)
             batches.append(model(x).softmax(dim=1).cpu().numpy())
     return np.concatenate(batches)
 
@@ -52,10 +53,11 @@ def predict_soft_average(models, windows, batch_size=64, device=None):
     """Run each specialist on the same windows and average class probabilities."""
     if not models:
         raise ValueError("predict_soft_average needs at least one model")
-    probs = [
-        predict_probabilities(model, windows, batch_size=batch_size, device=device)
-        for model in models
-    ]
-    # Same as ensemble_eval.soft_average without weights; computed here so the live
-    # server does not import ensemble_eval and its scikit-learn dependency.
-    return np.stack(probs, axis=0).mean(axis=0)
+    total = None
+    for model in models:
+        scores = predict_probabilities(model, windows, batch_size=batch_size, device=device)
+        if total is None:
+            total = scores.copy()
+        else:
+            total += scores
+    return total / len(models)

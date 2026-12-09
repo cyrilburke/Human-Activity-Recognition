@@ -19,7 +19,7 @@ num_threads: 4
 batch_size: 64
 epochs: 20
 patience: 5
-learning_rate: 0.0001
+learning_rate: 0.001
 weight_decay: 0.0001
 run_name: small_cnn_yz_rotation
 augmentation:

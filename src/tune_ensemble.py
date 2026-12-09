@@ -12,16 +12,16 @@ import json
 from pathlib import Path
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
-from sklearn.model_selection import StratifiedKFold
 
-from src.dataset import HARDataset
-from src.ensemble_eval import best_blend_weight
+from src.dataset import load_dataset, reuse_datasets
+from src.ensemble_eval import best_blend_weight, stack_cv_f1
 from src.inference import choose_device, load_model, predict_probabilities
 from src.train import load_config, next_grid_folder, run_training
 from src.tune import (
     apply_params,
+    experiment_signature,
+    prepare_study,
     best_trial,
     log_optuna_study_start,
     sample_params,
@@ -35,15 +35,8 @@ OBJECTIVE_KEYS = {
 }
 
 
-def stack_logit_cv_f1(pa, pb, y, seed=444):
-    feats = np.concatenate([pa, pb], axis=1)
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
-    preds = np.zeros(len(y), dtype=int)
-    for tr, te in skf.split(feats, y):
-        clf = LogisticRegression(max_iter=2000, solver="lbfgs", C=1.0)
-        clf.fit(feats[tr], y[tr])
-        preds[te] = clf.predict(feats[te])
-    return float(f1_score(y, preds, average="macro", zero_division=0))
+def stack_logit_cv_f1(pa, pb, y, seed=444, *, subjects=None):
+    return stack_cv_f1(pa, pb, y, seed=seed, subjects=subjects)[0]
 
 
 def soft_average_f1(pa, pb, y):
@@ -87,7 +80,7 @@ def member_train_config(base, member, trial_dir, seed, run_name):
 
 def evaluate_stack(member_dirs, validation_file, seed):
     device = choose_device("auto")
-    val = HARDataset(validation_file)
+    val = load_dataset(validation_file)
     y = np.asarray(val.y)
     X = val.X
     probs = []
@@ -99,7 +92,7 @@ def evaluate_stack(member_dirs, validation_file, seed):
         member_f1[Path(folder).name] = float(
             f1_score(y, p.argmax(1), average="macro", zero_division=0)
         )
-    stack_f1 = stack_logit_cv_f1(probs[0], probs[1], y, seed=seed)
+    stack_f1 = stack_logit_cv_f1(probs[0], probs[1], y, seed=seed, subjects=val.subjects)
     soft_f1 = soft_average_f1(probs[0], probs[1], y)
     blend_w, weighted_f1 = best_blend_weight(probs[0], probs[1], y)
     return {
@@ -182,7 +175,8 @@ def main():
         "direction": "maximize",
         "fusion": {
             "primary": objective,
-            "cv_folds": 5 if objective == "stack" else None,
+            "cv_folds": "up to 5 subject-disjoint" if objective == "stack" else None,
+            "stack_cv_protocol": "subject_grouped_v1",
             "also_report": also_report,
             "weighted_protocol": "grid-fit blend weight on validation (21 pts)",
         },
@@ -218,12 +212,6 @@ def main():
         raise RuntimeError(
             "Optuna is not installed. Install requirements.txt with your training Python environment."
         ) from exc
-
-    study_dir.mkdir(parents=True, exist_ok=bool(args.storage))
-    (study_dir / "base_config.yaml").write_text(
-        Path(args.config).read_text(), encoding="utf-8"
-    )
-    log_optuna_study_start(base, settings, study_dir)
 
     def objective_fn(trial):
         params = sample_params(trial, space)
@@ -290,7 +278,12 @@ def main():
         load_if_exists=bool(args.storage),
         sampler=optuna.samplers.TPESampler(seed=sampler_seed),
     )
-    study.optimize(objective_fn, n_trials=args.n_trials)
+    signature_base = {**base, "objective": objective, "stack_cv_protocol": "subject_grouped_v1"}
+    prepare_study(study, study_dir, args.storage, experiment_signature(signature_base, space))
+    (study_dir / "base_config.yaml").write_text(Path(args.config).read_text(encoding="utf-8"), encoding="utf-8")
+    log_optuna_study_start(base, settings, study_dir)
+    with reuse_datasets():
+        study.optimize(objective_fn, n_trials=args.n_trials)
     winner = best_trial(study)
     if winner is None:
         print("No completed trials.")

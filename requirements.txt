@@ -8,4 +8,5 @@ torch
 PyYAML
 segno
 optuna
+SQLAlchemy
 wandb

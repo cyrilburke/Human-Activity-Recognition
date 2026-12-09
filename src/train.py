@@ -17,7 +17,7 @@ from torch.utils.data import DataLoader
 import yaml
 
 from src.augmentation import build_augmentation, resolve_augmentation
-from src.dataset import CHANNEL_NAMES, CHANNEL_UNITS, CLASS_NAMES, HARDataset
+from src.dataset import CHANNEL_NAMES, CHANNEL_UNITS, CLASS_NAMES, HARDataset, load_dataset, reuse_datasets
 from src.evaluate import evaluate
 from src.inference import choose_device
 from src.model import build_model
@@ -52,6 +52,9 @@ def expand_grid(config):
     allowed = {"learning_rate", "weight_decay", "batch_size", "epochs", "patience",
                "seed", "num_threads", "num_workers",
                "augmentation.rotation.enabled", "augmentation.rotation.probability",
+               "augmentation.rotation.angle_jitter_degrees",
+               "augmentation.noise.enabled", "augmentation.noise.probability",
+               "augmentation.noise.std_ratio",
                "augmentation.jitter.enabled", "augmentation.jitter.probability",
                "augmentation.jitter.std",
                "augmentation.scale.enabled", "augmentation.scale.probability",
@@ -152,8 +155,7 @@ def run_training(config, run_name=None):
     model_cfg = copy.deepcopy(config["model"])
     model_type = model_cfg["type"]
     augmentation = resolve_augmentation(config.get("augmentation"))
-    train_transform = build_augmentation(augmentation)
-    if model_type == "majority" and train_transform is not None:
+    if model_type == "majority" and any(item["enabled"] for item in augmentation.values()):
         raise ValueError("Augmentation applies to trainable models, not the majority baseline")
     batch_size = int(config.get("batch_size", 64))
     epochs = int(config.get("epochs", 20))
@@ -161,11 +163,11 @@ def run_training(config, run_name=None):
     if batch_size < 1 or epochs < 1 or patience < 0:
         raise ValueError("batch_size/epochs must be positive; patience must be nonnegative")
     device = choose_device(config.get("device", "auto"))
-    training = HARDataset(config["data"]["train_file"])
-    validation = HARDataset(config["data"]["validation_file"])
+    training = load_dataset(config["data"]["train_file"], factory=HARDataset)
+    validation = load_dataset(config["data"]["validation_file"], factory=HARDataset)
     validate_partitions(training, validation)
     mean, std = training.input_statistics()
-    training.transform = train_transform
+    training.transform = build_augmentation(augmentation, training.raw_statistics()[1])
     model_options = {key: value for key, value in model_cfg.items() if key != "type"}
     if model_type == "majority":
         model_options["majority_class"] = int(np.bincount(training.y, minlength=6).argmax())
@@ -304,36 +306,37 @@ def run_grid_search(config, *, dry_run=False):
 
     save_summary("running")
     try:
-        for index, (name, trial) in enumerate(trials, start=1):
-            print(f"\nTrial {index}/{len(trials)}: {name}", flush=True)
-            metrics = run_training(trial, name)
-            validation = metrics["best_validation"]
-            if not all(np.isfinite(validation[key]) for key in ("macro_f1", "accuracy", "loss")):
-                raise ValueError(f"Non-finite validation metrics in {name}")
-            row = {"trial": name, "validation_macro_f1": validation["macro_f1"],
-                   "validation_accuracy": validation["accuracy"], "validation_loss": validation["loss"],
-                   **{key: metrics[key] for key in ("best_epoch", "epochs_completed", "training_seconds",
-                                                   "parameter_count", "checkpoint")}}
-            flat = flatten_dict(trial)
-            for parameter in config["grid_search"]:
-                key = parameter if parameter in flat else f"model.{parameter}"
-                row[f"param.{parameter}"] = flat[key]
-            key = (validation["macro_f1"], -validation["loss"])
-            if key > best_key:
-                temporary = grid_dir / "best_model.pt.tmp"
-                shutil.copyfile(metrics["checkpoint"], temporary)
-                temporary.replace(grid_dir / "best_model.pt")
-                resolved_path = Path(trial["output_dir"]) / "resolved_config.yaml"
-                best_config = yaml.safe_load(resolved_path.read_text(encoding="utf-8"))
-                # Re-running the exported config should not overwrite the winning trial.
-                best_config["output_dir"] = str(grid_dir / "retrain")
-                (grid_dir / "best_config.yaml").write_text(
-                    yaml.safe_dump(best_config, sort_keys=False), encoding="utf-8")
-                best_key, best_trial = key, name
-            rows.append(row)
-            save_summary("running")
-            print(f"Completed {index}/{len(trials)} | validation macro F1 {key[0]:.4f} | "
-                  f"best so far: {best_trial} ({best_key[0]:.4f})", flush=True)
+        with reuse_datasets():
+            for index, (name, trial) in enumerate(trials, start=1):
+                print(f"\nTrial {index}/{len(trials)}: {name}", flush=True)
+                metrics = run_training(trial, name)
+                validation = metrics["best_validation"]
+                if not all(np.isfinite(validation[key]) for key in ("macro_f1", "accuracy", "loss")):
+                    raise ValueError(f"Non-finite validation metrics in {name}")
+                row = {"trial": name, "validation_macro_f1": validation["macro_f1"],
+                       "validation_accuracy": validation["accuracy"], "validation_loss": validation["loss"],
+                       **{key: metrics[key] for key in ("best_epoch", "epochs_completed", "training_seconds",
+                                                       "parameter_count", "checkpoint")}}
+                flat = flatten_dict(trial)
+                for parameter in config["grid_search"]:
+                    key = parameter if parameter in flat else f"model.{parameter}"
+                    row[f"param.{parameter}"] = flat[key]
+                key = (validation["macro_f1"], -validation["loss"])
+                if key > best_key:
+                    temporary = grid_dir / "best_model.pt.tmp"
+                    shutil.copyfile(metrics["checkpoint"], temporary)
+                    temporary.replace(grid_dir / "best_model.pt")
+                    resolved_path = Path(trial["output_dir"]) / "resolved_config.yaml"
+                    best_config = yaml.safe_load(resolved_path.read_text(encoding="utf-8"))
+                    # Re-running the exported config should not overwrite the winning trial.
+                    best_config["output_dir"] = str(grid_dir / "retrain")
+                    (grid_dir / "best_config.yaml").write_text(
+                        yaml.safe_dump(best_config, sort_keys=False), encoding="utf-8")
+                    best_key, best_trial = key, name
+                rows.append(row)
+                save_summary("running")
+                print(f"Completed {index}/{len(trials)} | validation macro F1 {key[0]:.4f} | "
+                      f"best so far: {best_trial} ({best_key[0]:.4f})", flush=True)
     except KeyboardInterrupt:
         save_summary("interrupted", "Stopped by user; completed trials are retained.")
         raise
@@ -352,7 +355,7 @@ def run_grid_search(config, *, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/damian-lstm/path1/baseline/lstm.yaml")
+    parser.add_argument("--config", default="configs/lstm/path1/baseline/lstm.yaml")
     parser.add_argument("--dry-run", action="store_true", help="Preview a grid without training or writing files")
     args = parser.parse_args()
     config = load_config(args.config)

@@ -24,6 +24,7 @@ import yaml
 
 from src.dataset import CLASS_NAMES, WINDOW_SIZE
 from src.inference import load_model, predict_probabilities, predict_soft_average
+from src.live_models import DEFAULT_MODEL_CONFIG, LiveModelRegistry, load_registry
 from src.live_rooms import RoomRegistry, RoomsFull, normalize_room_code
 from src.live_postprocess import (MOUNT_MESSAGES, UCI_FROM_BELT_MOUNT, LabelSmoother,
                                   classify_mount, is_phone_at_rest, standing_calibration,
@@ -33,7 +34,7 @@ SENSORS = ("accelerometer", "gravity", "gyroscope")
 STEP_NS = 20_000_000
 MAX_GAP_NS = 100_000_000
 MAX_BODY = 2_000_000
-DEFAULT_ENSEMBLE_CONFIG = "configs/damian-lstm/live/lstm_finalist_soft.yaml"
+DEFAULT_ENSEMBLE_CONFIG = "configs/live/lstm_finalist_soft.yaml"
 SAMPLE_HZ = 50
 HISTORY_LENGTH = 40
 REST_LABEL = "Phone at rest"
@@ -162,6 +163,11 @@ def seconds_to_windows(seconds, stride):
 class LiveServer:
     def __init__(self, models, stride=50, model_name="HAR model", active_model_id="lstm_soft",
                  vote_windows=4, dwell_windows=2, debug_dir=None):
+        self.registry = models if isinstance(models, LiveModelRegistry) else None
+        if self.registry is not None:
+            active_model_id = self.registry.default
+            entry = self.registry.entries[active_model_id]
+            models, model_name = entry["models"], entry["label"]
         # One model = debug/single path; two+ = soft-average specialists.
         if not isinstance(models, (list, tuple)):
             models = [models]
@@ -171,7 +177,8 @@ class LiveServer:
         self.stride = stride
         self.sessions = {}
         self.lock = threading.Lock()
-        self.available_models = [dict(item) for item in AVAILABLE_MODELS]
+        self.available_models = (self.registry.available() if self.registry else
+                                 [dict(item) for item in AVAILABLE_MODELS])
         self.active_model_id = active_model_id
         self.vote_windows = max(1, int(vote_windows))
         self.dwell_windows = max(1, int(dwell_windows))
@@ -190,12 +197,28 @@ class LiveServer:
             if not item.get("available", False):
                 raise ValueError(item.get("reason", "Model not available"))
             with self.lock:
+                if self.active_model_id == model_id:
+                    return item
                 self.active_model_id = model_id
+                if self.registry:
+                    entry = self.registry.entries[model_id]
+                    self.models = list(entry["models"])
+                    self.model = self.models[0]
+                    self.model_name = entry["label"]
+                for session in self.sessions.values():
+                    session["smoother"].reset()
+                    session["result"] = {key: value for key, value in session.get("result", {}).items()
+                                         if key in ("status", "buffer_samples", "source_hz",
+                                                    "missing_sensors", "window_resets")}
+                    for key in ("history", "prediction", "prediction_seen"):
+                        session.pop(key, None)
             return item
         raise ValueError(f"Unknown model id: {model_id}")
 
     def predict_windows(self, windows):
         """Class probabilities for a (k, 128, 9) batch: one row per window."""
+        if self.registry:
+            return self.registry.predict(self.active_model_id, windows)
         if len(self.models) == 1:
             return predict_probabilities(self.models[0], windows)
         return predict_soft_average(self.models, windows)
@@ -462,6 +485,12 @@ def make_handler(live_server, rooms=None, public_url=None, feedback_url=None):
             return rooms.get(code, touch=touch) if hosted else live_server
 
         def do_GET(self):
+            try:
+                self.get_response()
+            except RoomsFull:
+                self.reply(503, {"error": "Motion Lab is full right now. Try again in a minute."})
+
+        def get_response(self):
             path = urlsplit(self.path).path
             if hosted and path == "/":
                 try:
@@ -587,6 +616,8 @@ def make_handler(live_server, rooms=None, public_url=None, feedback_url=None):
                     message = {"payload": []}
                 response = target.process(message)
                 self.reply(200, response)
+            except RoomsFull:
+                self.reply(503, {"error": "Motion Lab is full right now. Try again in a minute."})
             except (ValueError, TypeError, UnicodeError) as exc:
                 print(f"Rejected batch: {exc}", flush=True)
                 self.reply(400, {"error": str(exc)})
@@ -643,7 +674,7 @@ def load_live_models(ensemble_config=None, checkpoint=None):
         print(f"Loaded single checkpoint: {checkpoint}", flush=True)
         return [model], label
     path = Path(ensemble_config or DEFAULT_ENSEMBLE_CONFIG)
-    config = yaml.safe_load(path.read_text())
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
     members = config.get("ensemble", {}).get("members") or []
     if len(members) < 2:
         raise ValueError(f"{path} must list at least two ensemble.members for soft-average live")
@@ -658,11 +689,51 @@ def load_live_models(ensemble_config=None, checkpoint=None):
     return models, label
 
 
+class BoundedHTTPServer(ThreadingHTTPServer):
+    """Bound request threads and parsed sensor batches during traffic bursts."""
+    daemon_threads = True
+
+    def __init__(self, *args, max_requests=8, **kwargs):
+        self.request_slots = threading.BoundedSemaphore(max_requests)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.request_slots.acquire(blocking=False):
+            try:
+                request.settimeout(1)
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                # Half-close before draining, so unread request bytes do not cause
+                # a TCP reset that hides the 503 (notably on Windows).
+                request.shutdown(socket.SHUT_WR)
+                deadline = time.monotonic() + 0.25
+                request.settimeout(0.05)
+                while time.monotonic() < deadline and request.recv(8192):
+                    pass
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.request_slots.release()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--ensemble-config", default=DEFAULT_ENSEMBLE_CONFIG,
+    parser.add_argument("--model-config", default=DEFAULT_MODEL_CONFIG,
+                        help="Registry of selectable deployment models")
+    parser.add_argument("--ensemble-config", default=None,
                         help="YAML with ensemble.members checkpoints (soft-average product path)")
     parser.add_argument("--checkpoint", default=None,
                         help="Optional single-model debug escape hatch (skips ensemble-config)")
@@ -687,13 +758,19 @@ def main():
         parser.error("vote and dwell seconds must be zero or positive")
     torch.set_num_threads(2)
     try:
-        models, model_name = load_live_models(args.ensemble_config, args.checkpoint)
+        if args.ensemble_config or args.checkpoint:
+            legacy_models, model_name = load_live_models(args.ensemble_config, args.checkpoint)
+            model_id = "cnn" if args.checkpoint and type(legacy_models[0]).__name__ == "SmallCNN" else "lstm_soft"
+            models = LiveModelRegistry({model_id: {"label": model_name, "models": legacy_models}}, model_id)
+        else:
+            models = load_registry(args.model_config)
+            model_name = models.entries[models.default]["label"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Could not load model(s): {exc}\n")
     print("Sensor Logger: enable Accelerometer, Gravity, Gyroscope; set 50 Hz; "
           "turn Standardise Units & Frames ON. Use the default phone sensors (not Sensor Zoo).", flush=True)
     print("Prototype: phone placement and filtering require validation; scores are uncalibrated.", flush=True)
-    print(f"Active combiner: soft-average ({len(models)} specialist(s))", flush=True)
+    print(f"Available models: {', '.join(models.entries)}", flush=True)
     vote_windows = seconds_to_windows(args.vote_seconds, args.stride)
     dwell_windows = seconds_to_windows(args.dwell_seconds, args.stride)
     public_url = args.public_url.strip().rstrip("/")
@@ -712,7 +789,7 @@ def main():
         handler = (make_handler(None, rooms=rooms, public_url=public_url,
                                 feedback_url=args.feedback_url) if rooms
                    else make_handler(live_server, feedback_url=args.feedback_url))
-        with ThreadingHTTPServer((args.host, args.port), handler) as server:
+        with BoundedHTTPServer((args.host, args.port), handler) as server:
             if rooms:
                 print(f"Hosted mode: open {public_url} (up to {rooms.max_active} people at once, "
                       f"each in a private room). Listening on port {args.port}.", flush=True)
