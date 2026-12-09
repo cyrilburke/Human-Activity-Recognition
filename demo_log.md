@@ -8,9 +8,9 @@ Implementation diary for the Sensor Logger live app.
 
 ## Plain Summary of the Live Pipeline
 
-The model is unchanged: a soft average of two LSTM specialists (scale and magnitude warp, Optuna trial 012, official test macro-F1 0.922). Config: `configs/live/lstm_finalist_soft.yaml`.
+Default live model is still a soft average of two LSTM specialists (scale and magnitude warp, Optuna trial 012, official test macro-F1 0.922). The dashboard can also switch to the rotation-grid CNN (`models/live/cnn_rotation.pt`, official test macro-F1 0.896). Registry: `configs/live/models.yaml`.
 
-The model answers "what does this 2.56 s window look like?". The app then decides "what should the screen say now?" with these steps:
+The active model answers "what does this 2.56 s window look like?". The app then decides "what should the screen say now?" with these steps:
 
 1. **Axis remap** for the belt mount, before the model.
 2. **Calibrate while standing**: a one-tap correction for the belt angle.
@@ -26,8 +26,8 @@ The screen shows the label, "N of the last 4 windows agree", a 20-second strip, 
 
 ## Main decisions
 
-1. The live model is soft-average only: two specialists, equal weights, argmax. No stacker or blend search at runtime.
-2. The dashboard shows LSTM as active and CNN as disabled ("Coming later").
+1. LSTM path at runtime is soft-average only: two specialists, equal weights, argmax. No stacker or blend search at runtime.
+2. The dashboard can switch between LSTM (default) and CNN via `configs/live/models.yaml` / `src/live_models.py`.
 3. Post-processing is added around the model without retraining.
 4. A fixed remap handles the belt mount, and a one-tap calibration handles the rest.
 5. Deploys restart the server, so the hosted site is never deployed during a live demo.
@@ -121,11 +121,18 @@ In the no-remap row, 45% of standing windows read as Sitting, which is what I sa
 
 ---
 
-## Where things stand (2026-12-06)
+## 2026-12-09 - CNN on main
 
-- **Model:** unchanged, Path 2 soft average, scale + magnitude warp trial 012, test macro-F1 0.922.
-- **Live app:** remap, calibration, vote, hold time, rest check, and position check are in place.
-- **Real-phone test:** the app was tested on my laptop/phone and worked accurately without issues.
-- **Pending:** add the CNN and test app again.
+- Merged the CNN/LSTM integration into `main` (PR #4).
+- Live registry loads LSTM soft-average and `cnn_rotation.pt`. Switching clears that room's history only.
+- Official test for the promoted CNN: accuracy **0.897**, macro-F1 **0.896** (`outputs/cnn_rotation_official_test/test_metrics.json`). Sitting is still the weak class.
+- Hosted Fly redeploy with both models is still a separate step when ready for a public demo.
+
+## Where things stand (2026-12-09)
+
+- **Models:** LSTM soft-average finalist (test macro-F1 0.922) and CNN rotation finalist (test macro-F1 0.896). LSTM remains the default.
+- **Live app:** remap, calibration, vote, hold time, rest check, position check, and model switcher are in place.
+- **Real-phone test:** LSTM path was tested earlier on laptop/phone. Re-check after the next hosted deploy that includes CNN.
+- **Pending:** redeploy Fly with the dual-model image and smoke-test the switcher there.
 
 > **Website (live demo):** [https://motion-lab.fly.dev](https://motion-lab.fly.dev)

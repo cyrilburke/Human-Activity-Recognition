@@ -131,4 +131,20 @@ Results:
 - Decision to retain noise: pending
 
 
-*Record basis: earlier project chats, Git history, the EDA notebook, and saved files under `outputs/`. Model scores above are validation results, not official held-out test results or measured live-phone accuracy. Early baseline scores are also recorded in the November 25 discussion; the local baseline artifact is dated November 28. Saved configurations were used instead of current YAML settings when reporting historical runs.*
+# **Tuesday**, 12/9/2026
+
+### *Cyril / shared*
+
+1. Promoted the existing rotation-grid winner into live deployment as `models/live/cnn_rotation.pt` (2,214 parameters; recipe `configs/cnn/rotation_finalist.yaml`). Validation macro F1 for that checkpoint was **0.958**.
+2. Merged CNN and LSTM into one live registry on `main` so the dashboard can switch models.
+3. Ran official held-out test once on the promoted checkpoint (`data/processed/test.npz`):
+   - Accuracy **0.897**
+   - Macro F1 **0.896**
+   - Per-class F1: Walking 0.926, upstairs 0.952, downstairs 0.907, Sitting 0.765, Standing 0.824, Lying 1.000
+   - Sitting remains the weak class (many sitting windows predicted as standing).
+   - Report path: `outputs/cnn_rotation_official_test/test_metrics.json` (local; not required in git).
+
+**CNN finalist for the report/demo:** rotation-grid winner above. Noise/jitter experiments stay exploratory and were not promoted.
+
+
+*Record basis: earlier project chats, Git history, the EDA notebook, and saved files under `outputs/`. Validation scores above are not live-phone accuracy. The 12/9 entry adds the official test numbers for the promoted live CNN.*
