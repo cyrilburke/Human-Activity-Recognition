@@ -23,11 +23,12 @@ class HostedServer:
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, headers=None):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         try:
             data = json.dumps(body) if isinstance(body, dict) else body
-            connection.request(method, path, data, {"Content-Type": "application/json"} if data else {})
+            sent = {"Content-Type": "application/json"} if data else {}
+            connection.request(method, path, data, {**sent, **(headers or {})})
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read().decode("utf-8")
         finally:
@@ -66,6 +67,7 @@ class HostedRouteTests(unittest.TestCase):
         status, _, body = self.site.request("GET", "/r/zzzzzzzz")
         self.assertEqual(status, 404)
         self.assertIn("This session ended", body)
+        self.assertIn('<header class="site">', body)  # same look as the app
 
     def test_setup_gives_personal_push_url(self):
         code = self.site.new_room()
@@ -153,7 +155,7 @@ class HostedRouteTests(unittest.TestCase):
 class QrCodeTests(unittest.TestCase):
     """Scanning the QR code opens the same page on the phone, so the push URL can be copied there."""
 
-    def test_hosted_qr_opens_the_same_room(self):
+    def test_hosted_qr_holds_the_push_url(self):
         import segno
         from src.sensor_logger_live import qr_svg
         site = HostedServer()
@@ -162,7 +164,7 @@ class QrCodeTests(unittest.TestCase):
             status, headers, body = site.request("GET", f"/api/qr?room={code}")
             self.assertEqual(status, 200)
             self.assertIn("image/svg+xml", headers["Content-Type"])
-            self.assertEqual(body, qr_svg(f"{PUBLIC_URL}/r/{code}"))
+            self.assertEqual(body, qr_svg(f"{PUBLIC_URL}/data/{code}"))
             # Loaded through <img src>, so the SVG must carry its namespace or browsers skip it.
             self.assertIn('xmlns="http://www.w3.org/2000/svg"', body)
             status, _, body = site.request("GET", "/api/qr?room=zzzzzzzz")
@@ -181,21 +183,71 @@ class QrCodeTests(unittest.TestCase):
         finally:
             site.close()
 
-    def test_laptop_qr_opens_wifi_page(self):
+    def test_laptop_qr_holds_the_wifi_push_url(self):
         from unittest.mock import patch
         from src.sensor_logger_live import qr_svg
         site = HostedServer(public_url=None, live_server=LiveServer(None))
         try:
             with patch("src.sensor_logger_live.laptop_setup",
-                       return_value={"phone_page_url": "http://192.168.1.20:8000"}):
+                       return_value={"push_urls": ["http://192.168.1.20:8000/data"]}):
                 status, headers, body = site.request("GET", "/api/qr")
             self.assertEqual(status, 200)
             self.assertIn("image/svg+xml", headers["Content-Type"])
-            self.assertEqual(body, qr_svg("http://192.168.1.20:8000"))
-            with patch("src.sensor_logger_live.laptop_setup", return_value={"phone_page_url": None}):
+            self.assertEqual(body, qr_svg("http://192.168.1.20:8000/data"))
+            with patch("src.sensor_logger_live.laptop_setup", return_value={"push_urls": []}):
                 status, _, body = site.request("GET", "/api/qr")
             self.assertEqual(status, 404)
             self.assertIn("Wi-Fi", body)
+        finally:
+            site.close()
+
+
+class CopyPageTests(unittest.TestCase):
+    """A browser opening a push URL (tapping the QR link) gets a page to copy it from."""
+    BROWSER = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+
+    def test_hosted_push_url_in_a_browser(self):
+        site = HostedServer()
+        try:
+            code = site.new_room()
+            status, headers, body = site.request("GET", f"/data/{code}", headers=self.BROWSER)
+            self.assertEqual(status, 200)
+            self.assertIn("text/html", headers["Content-Type"])
+            self.assertIn(f'value="{PUBLIC_URL}/data/{code}"', body)
+            self.assertIn(">Copy</button>", body)
+            self.assertIn("Sensor Logger", body)
+            # Looks like the app: same stylesheet, header with the brand, URL in a card.
+            self.assertIn('href="/dashboard.css"', body)
+            self.assertIn('<header class="site">', body)
+            self.assertIn('class="brand"', body)
+            self.assertIn('class="card message-card"', body)
+            # Apps and scripts that do not ask for a web page still get the short message.
+            self.assertIn("application/json", site.request("GET", f"/data/{code}")[1]["Content-Type"])
+            status, _, body = site.request("GET", "/data/zzzzzzzz", headers=self.BROWSER)
+            self.assertEqual(status, 404)
+            self.assertIn("This session ended", body)
+        finally:
+            site.close()
+
+    def test_copy_page_does_not_take_a_slot(self):
+        site = HostedServer()
+        try:
+            for _ in range(6):
+                code = site.new_room()
+                self.assertEqual(site.request("GET", f"/data/{code}", headers=self.BROWSER)[0], 200)
+            self.assertEqual(site.request("GET", "/")[0], 302)
+        finally:
+            site.close()
+
+    def test_laptop_push_url_in_a_browser(self):
+        site = HostedServer(public_url=None, live_server=LiveServer(None))
+        try:
+            status, headers, body = site.request(
+                "GET", "/data", headers={**self.BROWSER, "Host": "192.168.1.20:8000"})
+            self.assertEqual(status, 200)
+            self.assertIn("text/html", headers["Content-Type"])
+            self.assertIn('value="http://192.168.1.20:8000/data"', body)
+            self.assertIn("application/json", site.request("GET", "/data")[1]["Content-Type"])
         finally:
             site.close()
 

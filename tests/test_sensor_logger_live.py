@@ -2,6 +2,7 @@
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
+from pathlib import Path
 import threading
 import unittest
 from unittest.mock import patch
@@ -126,7 +127,8 @@ class SensorLoggerTests(unittest.TestCase):
         np.testing.assert_allclose(scores, (probs[0][0] + probs[1][0]) / 2.0, rtol=1e-6)
         self.assertEqual(int(scores.argmax()), 0)  # Walking after soft average
 
-    def test_api_model_rejects_cnn_accepts_lstm(self):
+    def test_plain_model_list_offers_only_its_own_model(self):
+        """A server given a bare model list (tests, debugging) offers just that model."""
         live_server = LiveServer(None)
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(live_server))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -136,17 +138,13 @@ class SensorLoggerTests(unittest.TestCase):
             connection.request("GET", "/api/status")
             status = json.loads(connection.getresponse().read())
             self.assertEqual(status["active_model_id"], "lstm_soft")
-            self.assertEqual({m["id"] for m in status["available_models"]}, {"lstm_soft", "cnn"})
-            cnn = next(m for m in status["available_models"] if m["id"] == "cnn")
-            self.assertFalse(cnn["available"])
-
+            self.assertEqual([(m["id"], m["available"]) for m in status["available_models"]],
+                             [("lstm_soft", True)])
             connection.request("POST", "/api/model", json.dumps({"id": "cnn"}),
                                {"Content-Type": "application/json"})
             response = connection.getresponse()
-            body = json.loads(response.read())
+            response.read()
             self.assertEqual(response.status, 400)
-            self.assertIn("Coming later", body["error"])
-
             connection.request("POST", "/api/model", json.dumps({"id": "lstm_soft"}),
                                {"Content-Type": "application/json"})
             response = connection.getresponse()
@@ -159,6 +157,40 @@ class SensorLoggerTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_no_coming_later_left(self):
+        root = Path(__file__).resolve().parents[1] / "src"
+        for path in [*root.rglob("*.py"), *(root / "web").glob("*.js")]:
+            self.assertNotIn("Coming later", path.read_text(), path.name)
+
+
+class LiveRegistryOverrideTests(unittest.TestCase):
+    """--checkpoint / --ensemble-config swap one model; the toggle keeps both."""
+
+    def test_checkpoint_replaces_cnn_and_keeps_lstm(self):
+        from src.sensor_logger_live import build_live_registry
+        registry = build_live_registry("configs/live/models.yaml", checkpoint="models/live/cnn_rotation.pt")
+        self.assertEqual(set(registry.entries), {"lstm_soft", "cnn"})
+        self.assertEqual(registry.default, "cnn")
+        self.assertEqual([m["label"] for m in registry.available()], ["LSTM", "CNN"])
+
+    def test_ensemble_config_replaces_lstm_and_keeps_cnn(self):
+        import tempfile
+        from src.sensor_logger_live import build_live_registry
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "pair.yaml"
+            config.write_text("ensemble:\n  members:\n"
+                              "    - {name: scale, checkpoint: models/live/lstm_scale.pt}\n"
+                              "    - {name: magnitude_warp, checkpoint: models/live/lstm_magnitude_warp.pt}\n")
+            registry = build_live_registry("configs/live/models.yaml", ensemble_config=str(config))
+        self.assertEqual(set(registry.entries), {"lstm_soft", "cnn"})
+        self.assertEqual(registry.default, "lstm_soft")
+        self.assertEqual(len(registry.entries["lstm_soft"]["models"]), 2)
+        self.assertEqual([m["label"] for m in registry.available()], ["LSTM", "CNN"])
+
+    def test_default_registry_unchanged(self):
+        from src.sensor_logger_live import build_live_registry
+        registry = build_live_registry("configs/live/models.yaml")
+        self.assertEqual((set(registry.entries), registry.default), ({"lstm_soft", "cnn"}, "lstm_soft"))
 
 if __name__ == "__main__":
     unittest.main()

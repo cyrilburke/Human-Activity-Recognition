@@ -1,55 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-labelledby="mount-title mount-desc">
-  <title id="mount-title">How to wear the phone</title>
-  <desc id="mount-desc">Left: a person seen from the front, with the phone sideways in a belt just to the wearer's left of the belly button. Right: the back of the phone as the wearer sees it, screen facing away. The power button is on top, the cameras are on your right and the charging port is on your left.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 236" role="img" aria-labelledby="back-title">
+  <title id="back-title">Seen from behind the phone, a little left of the belly button: power button on top, cameras on your right, charger on your left, screen facing away from you.</title>
   <style>
-    .label { font: 600 20px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #15302a; }
-    .title { font: 600 21px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #15302a; }
-    .note { font: 500 17px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #5a6d67; }
+    .label { font: 600 23px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #15302a; }
+    .note { font: 500 19px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: #5a6d67; }
     .lead { stroke: #15302a; stroke-width: 2; fill: none; stroke-linecap: round; }
-    .limb { stroke: #c3d4cc; stroke-linecap: round; }
   </style>
-
-  <!-- Where: front of the waist, seen facing the wearer (their left is on our right) -->
-  <rect x="0" y="0" width="220" height="300" rx="18" fill="#e6eeea"/>
-  <g fill="#c3d4cc">
-    <circle cx="110" cy="33" r="17"/>
-    <rect x="104" y="46" width="12" height="14" rx="4"/>
-    <path d="M95 57 H125 C134 57 139 63 139 72 L137 110 C137 122 139 134 140 142 Q140 152 131 152 L89 152 Q80 152 80 142 C81 134 83 122 83 110 L81 72 C81 63 86 57 95 57 Z"/>
-  </g>
-  <g fill="none" stroke="#c3d4cc" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M87 63 C77 68 72 82 71 100 L69 152" stroke-width="12"/>
-    <path d="M133 63 C143 68 148 82 149 100 L151 152" stroke-width="12"/>
-    <path d="M99 146 L98 248" stroke-width="20"/>
-    <path d="M121 146 L122 248" stroke-width="20"/>
-  </g>
-  <circle cx="110" cy="119" r="2.6" fill="#7f978d"/>
-  <rect x="80" y="127" width="60" height="12" rx="4" fill="#262b2a"/>
-  <rect x="80" y="132" width="60" height="2" fill="#8b9692"/>
-  <rect x="114" y="123" width="26" height="19" rx="4" fill="#0f3b30"/>
-  <rect x="116.5" y="125.5" width="21" height="14" rx="2.5" fill="#8fe3b8"/>
-  <text class="note" x="110" y="287" text-anchor="middle">Front of your waist</text>
-
-  <!-- Which way round: the wearer's own view, from behind the phone -->
-  <text class="title" x="520" y="40" text-anchor="middle">Screen facing away from you</text>
-  <rect x="244" y="202" width="576" height="34" rx="6" fill="#262b2a"/>
-  <rect x="244" y="217" width="576" height="3" fill="#8b9692"/>
-  <rect x="384" y="104" width="276" height="136" rx="26" fill="#1f3d35"/>
-  <rect x="390" y="110" width="264" height="124" rx="21" fill="#2a4d44"/>
-  <rect x="566" y="96" width="50" height="10" rx="4" fill="#1f3d35"/>
-  <rect x="582" y="120" width="62" height="62" rx="16" fill="#1a332c"/>
-  <circle cx="600" cy="138" r="10" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
-  <circle cx="600" cy="164" r="10" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
-  <circle cx="626" cy="151" r="10" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
-  <rect x="377" y="158" width="7" height="28" rx="3" fill="#0b1915"/>
-
-  <path class="lead" d="M620 100 L668 100"/>
-  <text class="label" x="676" y="97">Power button</text>
-  <text class="label" x="676" y="120">on top</text>
-  <path class="lead" d="M648 151 L668 151"/>
-  <text class="label" x="676" y="148">Cameras</text>
-  <text class="label" x="676" y="171">on your right</text>
-  <path class="lead" d="M372 172 L360 172"/>
-  <text class="label" x="352" y="168" text-anchor="end">Charger</text>
-  <text class="label" x="352" y="191" text-anchor="end">on your left</text>
-  <text class="note" x="520" y="284" text-anchor="middle">What you see: the back of the phone</text>
+  <rect x="0" y="150" width="460" height="32" rx="6" fill="#262b2a"/>
+  <rect x="0" y="164" width="460" height="3" fill="#8b9692"/>
+  <rect x="112" y="68" width="222" height="122" rx="22" fill="#1f3d35"/>
+  <rect x="117" y="73" width="212" height="112" rx="18" fill="#2a4d44"/>
+  <rect x="262" y="60" width="44" height="10" rx="4" fill="#1f3d35"/>
+  <rect x="272" y="82" width="50" height="50" rx="13" fill="#1a332c"/>
+  <circle cx="286" cy="96" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <circle cx="286" cy="118" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <circle cx="308" cy="107" r="8" fill="#0b1915" stroke="#6b8f83" stroke-width="2"/>
+  <rect x="106" y="114" width="6" height="24" rx="3" fill="#0b1915"/>
+  <path class="lead" d="M284 56 L284 38"/>
+  <text class="label" x="284" y="28" text-anchor="middle">Power button up</text>
+  <path class="lead" d="M326 107 L346 107"/>
+  <text class="label" x="352" y="103">Cameras</text>
+  <text class="label" x="352" y="128">your right</text>
+  <text class="label" x="98" y="110" text-anchor="end">Charger</text>
+  <text class="label" x="98" y="135" text-anchor="end">your left</text>
+  <text class="note" x="223" y="222" text-anchor="middle">Screen facing away from you</text>
 </svg>

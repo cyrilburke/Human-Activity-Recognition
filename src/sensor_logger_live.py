@@ -4,6 +4,7 @@ Enable calibrated Accelerometer, Gravity, Gyroscope at 50 Hz and Standardise
 Units & Frames in the phone app. This is a local test server, not deployment code.
 """
 import argparse
+import html
 import io
 from bisect import bisect_left
 from collections import deque
@@ -34,16 +35,12 @@ SENSORS = ("accelerometer", "gravity", "gyroscope")
 STEP_NS = 20_000_000
 MAX_GAP_NS = 100_000_000
 MAX_BODY = 2_000_000
-DEFAULT_ENSEMBLE_CONFIG = "configs/live/lstm_finalist_soft.yaml"
 SAMPLE_HZ = 50
 HISTORY_LENGTH = 40
 REST_LABEL = "Phone at rest"
 DEBUG_EVERY_WINDOWS = 10  # One saved window per 5 s at stride 25
 DEBUG_MAX_SAVES = 120
-AVAILABLE_MODELS = (
-    {"id": "lstm_soft", "label": "LSTM", "available": True},
-    {"id": "cnn", "label": "CNN", "available": False, "reason": "Coming later"},
-)
+MODEL_LABELS = {"lstm_soft": "LSTM", "cnn": "CNN"}
 
 
 def parse_batch(message):
@@ -177,8 +174,11 @@ class LiveServer:
         self.stride = stride
         self.sessions = {}
         self.lock = threading.Lock()
+        # Without a registry (tests, debugging) the server offers only the model it was given.
         self.available_models = (self.registry.available() if self.registry else
-                                 [dict(item) for item in AVAILABLE_MODELS])
+                                 [{"id": active_model_id,
+                                   "label": MODEL_LABELS.get(active_model_id, active_model_id),
+                                   "available": True}])
         self.active_model_id = active_model_id
         self.vote_windows = max(1, int(vote_windows))
         self.dwell_windows = max(1, int(dwell_windows))
@@ -413,17 +413,46 @@ SESSION_ENDED = "This session ended. Open the site again for a new link."
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
           "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
-          "/phone-mount.svg": ("phone-mount.svg", "image/svg+xml"),
-          "/phone-mount-back.svg": ("phone-mount-back.svg", "image/svg+xml")}
+          "/phone-mount.svg": ("phone-mount.svg", "image/svg+xml")}
+
+
+def app_page(title, content):
+    """A small page in the app's look: same stylesheet, header and card as the dashboard."""
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>Motion Lab: {title}</title><link rel="stylesheet" href="/dashboard.css"></head>'
+            '<body class="message-page"><header class="site"><span class="brand">'
+            '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h5l3-8 5 15 4-11 3 4h6"/></svg>'
+            '<span>Motion Lab</span></span>'
+            '<span class="course">EGR 444, Human Activity Recognition</span></header>'
+            f'<main class="message"><section class="card message-card"><h1>{title}</h1>{content}'
+            '</section></main></body></html>')
+
+
+def copy_page(push_url):
+    """What a browser shows at a push URL (tapping the QR link): the URL and a Copy button."""
+    value = html.escape(push_url, quote=True)
+    return app_page("Your push URL", (
+        '<p>Copy it. In Sensor Logger, open Settings, then Data Streaming → HTTP Push, '
+        'and paste it into Push URL.</p>'
+        f'<div class="copy-row"><input id="push-url" readonly spellcheck="false" value="{value}">'
+        '<button id="copy" class="button" type="button">Copy</button></div>'
+        '<p id="copy-result" class="hint" role="status"></p>'
+        '<script>'
+        "const input = document.getElementById('push-url'), result = document.getElementById('copy-result');"
+        "document.getElementById('copy').addEventListener('click', async () => {"
+        "  try { await navigator.clipboard.writeText(input.value); result.textContent = 'Copied. Paste it into Sensor Logger.'; }"
+        # Plain-http pages (laptop mode) have no clipboard API: select and use the old copy command.
+        "  catch { input.focus(); input.setSelectionRange(0, input.value.length);"
+        "    result.textContent = document.execCommand('copy') ? 'Copied. Paste it into Sensor Logger.'"
+        "      : 'Selected. Copy it from the menu.'; }"
+        "});"
+        '</script>'))
 
 
 def message_page(title, message, link_text):
     """Small page for the hosted 'full' and 'session ended' answers."""
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Motion Lab</title><link rel="stylesheet" href="/dashboard.css"></head>'
-            f'<body class="message-page"><main class="message"><h1>{title}</h1><p>{message}</p>'
-            f'<p><a class="button" href="/">{link_text}</a></p></main></body></html>')
+    return app_page(title, f'<p>{message}</p><p><a class="button" href="/">{link_text}</a></p>')
 
 
 def qr_svg(url):
@@ -476,6 +505,10 @@ def make_handler(live_server, rooms=None, public_url=None, feedback_url=None):
         def send_page(self, code, title, message, link_text):
             self.send(code, message_page(title, message, link_text).encode("utf-8"),
                       "text/html; charset=utf-8")
+
+        def wants_page(self):
+            """A browser asks for HTML; Sensor Logger and scripts do not."""
+            return "text/html" in self.headers.get("Accept", "")
 
         def query_room(self):
             return parse_qs(urlsplit(self.path).query).get("room", [None])[0]
@@ -537,15 +570,16 @@ def make_handler(live_server, rooms=None, public_url=None, feedback_url=None):
                                  "feedback_url": feedback_url})
                 return
             if path == "/api/qr":
-                # Scanning opens this same page on the phone, where the push URL can be copied.
+                # The QR code holds the push URL: the phone's camera offers to copy it, and
+                # tapping it opens the copy page below.
                 if hosted:
                     code = normalize_room_code(self.query_room())
                     if rooms.get(code, touch=False) is None:
                         self.reply(404, ended)
                         return
-                    url = f"{public_url}/r/{code}"
+                    url = f"{public_url}/data/{code}"
                 else:
-                    url = laptop_setup(self.server.server_port).get("phone_page_url")
+                    url = (laptop_setup(self.server.server_port).get("push_urls") or [None])[0]
                     if not url:
                         self.reply(404, {"error": "No Wi-Fi address found, so there is no QR code."})
                         return
@@ -557,15 +591,30 @@ def make_handler(live_server, rooms=None, public_url=None, feedback_url=None):
                 elif path.rstrip("/") == "/data":
                     self.reply(404, {"error": "Open the site to get your personal push URL."})
                 elif path.startswith("/data/") and rooms.get(path[len("/data/"):], touch=False):
-                    self.reply(200, {"status": "ready", "message": "This is your personal push URL. "
-                                    "Paste it into HTTP Push in Sensor Logger."})
+                    if self.wants_page():
+                        code = normalize_room_code(path[len("/data/"):])
+                        self.send(200, copy_page(f"{public_url}/data/{code}").encode("utf-8"),
+                                  "text/html; charset=utf-8")
+                    else:
+                        self.reply(200, {"status": "ready", "message": "This is your personal push URL. "
+                                        "Paste it into HTTP Push in Sensor Logger."})
                 elif path.startswith("/data/"):
-                    self.reply(404, ended)
+                    if self.wants_page():
+                        self.send_page(404, "This session ended", "Open the site again for a new link.",
+                                       "Start a new session")
+                    else:
+                        self.reply(404, ended)
                 else:
                     self.reply(404, {"error": "Page not found. Open the site's home page."})
                 return
             if self.path not in ("/", "/health", "/data"):
                 self.reply(404, {"error": "Use /data for Sensor Logger HTTP Push"})
+                return
+            if self.path == "/data" and self.wants_page():
+                # The phone reached this address, so it is the push URL to copy.
+                host = self.headers.get("Host") or f"localhost:{self.server.server_port}"
+                self.send(200, copy_page(f"http://{host}/data").encode("utf-8"),
+                          "text/html; charset=utf-8")
                 return
             self.reply(200, {"status": "ready", "message": "Laptop server is reachable. "
                             "Set Sensor Logger HTTP Push to this server's /data URL."})
@@ -667,13 +716,15 @@ def make_room_factory(models, model_name, stride, vote_windows, dwell_windows):
 
 
 def load_live_models(ensemble_config=None, checkpoint=None):
-    """Load soft-average specialists (product path) or one checkpoint (debug)."""
+    """Load one checkpoint, or the soft-average members of an ensemble config.
+
+    Returns (models, model_id): "cnn" for a small CNN checkpoint, otherwise "lstm_soft".
+    """
     if checkpoint:
         model, meta = load_model(checkpoint)
-        label = f"{meta['model_config']['type']} · {checkpoint}"
         print(f"Loaded single checkpoint: {checkpoint}", flush=True)
-        return [model], label
-    path = Path(ensemble_config or DEFAULT_ENSEMBLE_CONFIG)
+        return [model], "cnn" if meta["model_config"]["type"] == "small_cnn" else "lstm_soft"
+    path = Path(ensemble_config)
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     members = config.get("ensemble", {}).get("members") or []
     if len(members) < 2:
@@ -685,8 +736,23 @@ def load_live_models(ensemble_config=None, checkpoint=None):
         models.append(model)
         names.append(member.get("name", Path(member["checkpoint"]).parent.name))
         print(f"Loaded {names[-1]}: {member['checkpoint']}", flush=True)
-    label = "Soft average of two LSTM specialists: " + " + ".join(names)
-    return models, label
+    return models, "lstm_soft"
+
+
+def build_live_registry(model_config, ensemble_config=None, checkpoint=None):
+    """The deployment registry, with one entry swapped for --checkpoint / --ensemble-config.
+
+    The swapped model becomes the default; the other model stays selectable.
+    """
+    registry = load_registry(model_config)
+    if not (ensemble_config or checkpoint):
+        return registry
+    models, model_id = load_live_models(ensemble_config, checkpoint)
+    entries = {name: {"label": entry["label"], "models": entry["models"]}
+               for name, entry in registry.entries.items()}
+    label = entries.get(model_id, {}).get("label", MODEL_LABELS.get(model_id, model_id))
+    entries[model_id] = {"label": label, "models": models}
+    return LiveModelRegistry(entries, model_id)
 
 
 class BoundedHTTPServer(ThreadingHTTPServer):
@@ -734,9 +800,11 @@ def main():
     parser.add_argument("--model-config", default=DEFAULT_MODEL_CONFIG,
                         help="Registry of selectable deployment models")
     parser.add_argument("--ensemble-config", default=None,
-                        help="YAML with ensemble.members checkpoints (soft-average product path)")
+                        help="Try other LSTM specialists: YAML with ensemble.members checkpoints. "
+                             "Replaces the LSTM in the selector; the CNN stays")
     parser.add_argument("--checkpoint", default=None,
-                        help="Optional single-model debug escape hatch (skips ensemble-config)")
+                        help="Try one checkpoint, e.g. a sweep winner. Replaces the CNN or LSTM "
+                             "in the selector (by model type); the other stays")
     parser.add_argument("--stride", type=int, default=25,
                         help="Samples between predictions (25 = every 0.5 s at 50 Hz)")
     parser.add_argument("--vote-seconds", type=float, default=2.0,
@@ -758,13 +826,8 @@ def main():
         parser.error("vote and dwell seconds must be zero or positive")
     torch.set_num_threads(2)
     try:
-        if args.ensemble_config or args.checkpoint:
-            legacy_models, model_name = load_live_models(args.ensemble_config, args.checkpoint)
-            model_id = "cnn" if args.checkpoint and type(legacy_models[0]).__name__ == "SmallCNN" else "lstm_soft"
-            models = LiveModelRegistry({model_id: {"label": model_name, "models": legacy_models}}, model_id)
-        else:
-            models = load_registry(args.model_config)
-            model_name = models.entries[models.default]["label"]
+        models = build_live_registry(args.model_config, args.ensemble_config, args.checkpoint)
+        model_name = models.entries[models.default]["label"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Could not load model(s): {exc}\n")
     print("Sensor Logger: enable Accelerometer, Gravity, Gyroscope; set 50 Hz; "

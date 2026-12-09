@@ -237,7 +237,7 @@ function renderModelToggle() {
     button.type = 'button';
     button.textContent = model.label;
     button.disabled = !model.available || switchingModel;
-    button.title = model.available ? model.label : (model.reason || 'Coming later');
+    button.title = model.available ? model.label : (model.reason || 'Not available');
     button.setAttribute('aria-pressed', String(model.id === active));
     if (model.id === active) button.classList.add('active');
     if (model.available) button.addEventListener('click', async () => {
@@ -356,6 +356,19 @@ $('timeline').addEventListener('pointermove', (event) => {
 });
 $('timeline').addEventListener('pointerleave', () => { tooltip.hidden = true; });
 
+// "How the label is decided?" opens a box under the button; Escape or a click elsewhere closes it.
+function setExplain(open) {
+  $('explain').hidden = !open;
+  $('explain-toggle').setAttribute('aria-expanded', String(open));
+}
+$('explain-toggle').addEventListener('click', () => setExplain($('explain').hidden));
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('explain').hidden) { setExplain(false); $('explain-toggle').focus(); }
+});
+document.addEventListener('click', (event) => {
+  if (!$('explain').hidden && !$('explain').contains(event.target) && !$('explain-toggle').contains(event.target)) setExplain(false);
+});
+
 $('session').addEventListener('change', () => { selected = $('session').value; render(); });
 $('show-setup').addEventListener('click', () => { forceSetup = true; setPhase('setup'); if (state) render(); });
 $('back-live').addEventListener('click', () => { forceSetup = false; setPhase('live'); if (state) render(); });
@@ -369,7 +382,9 @@ $('copy-phone-page').addEventListener('click', () => copyField($('phone-page-url
 
 // The QR code opens this page on the phone, so the push URL can be copied there.
 function showQr() {
-  $('qr').onload = () => { $('qr-wrap').hidden = false; };
+  // Once the QR code shows, laptops hide the copy box (phones still show it; see dashboard.css).
+  $('qr').onload = () => { $('qr-wrap').hidden = false; document.body.classList.add('has-qr'); };
+  $('qr-url').textContent = $('push-url').value;  // to type by hand if the phone cannot scan
   $('qr').src = withRoom('/api/qr');
 }
 

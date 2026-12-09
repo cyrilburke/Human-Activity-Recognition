@@ -28,15 +28,27 @@
       <p data-mode="laptop">Laptop runs the server and the model. Watch the live view here.</p>
       <p data-mode="laptop">Phone streams its motion sensors from Sensor Logger over the same Wi-Fi.</p>
       <p data-mode="hosted">Open this site on the laptop and follow the steps here. Your live view appears on this page.</p>
-      <p data-mode="hosted">On the phone, scan the QR code in step 3. It opens this same page, so you can get the app and copy your push URL there. Opening the site any other way gives a different push URL.</p>
     </div>
     <p id="device-hint" class="hint">This page opens the live view by itself once the phone is streaming.</p>
+    <section class="wear-card" id="mount-guide" aria-labelledby="wear-title">
+      <h2 id="wear-title">Before you record: wear it at your waist</h2>
+      <ul class="checklist">
+        <li>Put the phone sideways in a running belt at the front of your waist, a little left of your belly button. Not on your hip.</li>
+        <li>Screen facing away from you, cameras on your right.</li>
+        <li>Keep it there for the whole demo.</li>
+        <li>When the live view appears, stand still and press the Calibrate while standing button.</li>
+      </ul>
+      <p>No running belt? For a quick try, hold it the same way with both hands against your waist.</p>
+      <figure class="mount-figure">
+        <img src="/phone-mount.svg" width="460" height="236" alt="The phone sideways in a belt at the front of the waist. The back of the phone as you see it: power button on top, cameras on your right, charger on your left, screen facing away from you.">
+      </figure>
+    </section>
   </div>
 
   <ol class="steps">
     <li>
       <h2>Install Sensor Logger</h2>
-      <p>Get Sensor Logger by Choi Tsz Hei (not Sensor Zoo).<span data-mode="laptop"> Keep the phone on the same Wi-Fi as the laptop.</span></p>
+      <p>Get Sensor Logger by Choi Tsz Hei.<span data-mode="laptop"> Keep the phone on the same Wi-Fi as the laptop.</span></p>
       <p class="store-links"><a class="button secondary" href="https://apps.apple.com/us/app/sensor-logger/id1531582925" target="_blank" rel="noopener noreferrer">App Store</a><a class="button secondary" href="https://play.google.com/store/apps/details?id=com.kelvin.sensorapp" target="_blank" rel="noopener noreferrer">Google Play</a></p>
     </li>
     <li>
@@ -47,42 +59,29 @@
       <h2>Change three settings</h2>
       <p>Open Settings (gear icon, bottom left) and set:</p>
       <ul class="checklist">
-        <li>Data Streaming → HTTP Push: Enable HTTP Push and paste the push URL below.</li>
-        <li>Standardisation → Standardise Units &amp; Frames: Turn ON.</li>
-        <li>Sampling Frequencies → Accelerometer, Gravity, Gyroscope, Compass, Orientation &amp; Magnetometer: Choose Custom, tap Change, set Frequency to 50 Hz, then Done.</li>
+        <li>Data Streaming → HTTP Push → Enable HTTP Push: Toggle ON</li>
+        <li>Data Streaming → HTTP Push → Push URL: Paste the push URL from the QR code below
+          <figure id="qr-wrap" class="qr" hidden>
+            <img id="qr" width="148" height="148" alt="QR code that opens this page on your phone">
+            <figcaption>Scan with your phone to copy the push URL.
+              <code id="qr-url" class="qr-url"></code></figcaption>
+          </figure>
+          <div class="copy-field">
+            <label for="push-url">Push URL</label>
+            <div class="copy-row"><input id="push-url" spellcheck="false" autocomplete="off" aria-describedby="url-help"><button id="copy" class="button" type="button">Copy</button></div>
+            <datalist id="addresses"></datalist>
+            <p id="copy-result" class="hint" role="status"></p>
+            <p id="url-help" class="hint" data-mode="laptop">It must use the laptop’s Wi-Fi address and end with <code>/data</code>.</p>
+            <p class="hint" data-mode="hosted">This link is yours. Anyone with it can see your live view.</p>
+          </div>
+        </li>
+        <li>Standardisation → Standardise Units &amp; Frames: Toggle ON.</li>
+        <li>Sampling Frequencies → Accelerometer, Gravity, Gyroscope, Compass, Orientation &amp; Magnetometer: Choose Custom, tap Change, set Frequency to 50 Hz.</li>
       </ul>
-      <div class="copy-field">
-        <label for="push-url">Push URL</label>
-        <div class="copy-row"><input id="push-url" spellcheck="false" autocomplete="off" aria-describedby="url-help"><button id="copy" class="button" type="button">Copy</button></div>
-        <datalist id="addresses"></datalist>
-        <p id="copy-result" class="hint" role="status"></p>
-        <p id="url-help" class="hint" data-mode="laptop">It must use the laptop’s Wi-Fi address and end with <code>/data</code>.</p>
-        <p class="hint" data-mode="hosted">This link is yours. Anyone with it can see your live view.</p>
-        <figure id="qr-wrap" class="qr" hidden>
-          <img id="qr" width="148" height="148" alt="QR code that opens this page on your phone">
-          <figcaption>Scan with your phone to copy your push URL there.</figcaption>
-        </figure>
-      </div>
     </li>
     <li>
       <h2>Start recording</h2>
       <p>Back on the Logger screen, tap Start Recording<span data-mode="laptop"> and allow Local Network access if asked</span>. Keep Sensor Logger open. The screen does not need to be on; turning it off is suggested.</p>
-    </li>
-    <li>
-      <h2>Wear it at your waist</h2>
-      <ul class="checklist">
-        <li>Put the phone sideways in a running belt at the front of your waist, a little left of your belly button. Not on your hip.</li>
-        <li>Screen facing away from you, cameras on your right.</li>
-        <li>Keep it there for the whole demo.</li>
-        <li>When the live view appears, stand still and press the Calibrate while standing button.</li>
-      </ul>
-      <p>No running belt? For a quick try, hold it the same way with both hands against your waist.</p>
-      <figure class="mount-figure" id="mount-guide">
-        <picture>
-          <source media="(max-width: 640px)" srcset="/phone-mount-back.svg" width="460" height="236">
-          <img src="/phone-mount.svg" width="820" height="300" alt="A person seen from the front with the phone sideways in a belt, just to their left of the belly button. The back of the phone as you see it: power button on top, cameras on your right, charger on your left.">
-        </picture>
-      </figure>
     </li>
   </ol>
 
@@ -104,8 +103,7 @@
       <ul class="checklist">
         <li data-mode="laptop">In the phone’s browser, open the push URL with <code>/health</code> in place of <code>/data</code>. A ready message means the network is fine.</li>
         <li data-mode="laptop">Same Wi-Fi on both devices, and not a guest network.</li>
-        <li data-mode="laptop">macOS firewall allows incoming connections for Python.</li>
-        <li data-mode="laptop">On iPhone, Sensor Logger has Local Network permission.</li>
+        <li data-mode="laptop">The laptop’s firewall lets Python accept connections. Windows: allow Python on private networks when asked, or in Windows Security → Firewall → Allow an app. macOS: System Settings → Network → Firewall → Options. Linux: if a firewall such as ufw is on, open port 8000.</li>
         <li data-mode="hosted">Check the push URL in Sensor Logger matches the one above exactly, including the code at the end.</li>
         <li data-mode="hosted">HTTP Push is enabled and Start Recording is running.</li>
         <li class="feedback-item" hidden>Still stuck? <a class="feedback-link" target="_blank" rel="noopener noreferrer">Report an issue</a>.</li>
@@ -113,7 +111,9 @@
     </details>
     <details data-mode="laptop">
       <summary>Restart the server on the laptop</summary>
-      <p>From the project folder, run <code>.venv/bin/python -m src.sensor_logger_live --port 8000</code> and leave the terminal open. Then reload this page.</p>
+      <p>From the project folder, run this and leave the terminal open. Then reload this page.</p>
+      <p>Windows: <code>.\.venv\Scripts\python.exe -m src.sensor_logger_live --port 8000</code></p>
+      <p>macOS / Linux: <code>.venv/bin/python -m src.sensor_logger_live --port 8000</code></p>
     </details>
   </div>
 </section>
@@ -123,6 +123,20 @@
     <p>Model</p>
     <div id="model-toggle" class="model-toggle" role="group" aria-label="Model selection"></div>
     <p id="model-hint" class="hint" role="status"></p>
+    <button id="explain-toggle" class="button quiet explain-toggle" type="button" aria-expanded="false" aria-controls="explain">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.25"/><path d="M10 9v5"/><circle cx="10" cy="6.2" r="0.6"/></svg>
+      How the label is decided?
+    </button>
+    <section id="explain" class="card explain-panel" hidden aria-labelledby="pipeline-title">
+      <h2 id="pipeline-title">How the label is decided</h2>
+      <ol class="pipeline">
+        <li><strong>Line up the axes.</strong> The phone’s axes are rotated to match the phone the model was trained with. <span id="pipeline-calibration">Calibration fine-tunes the tilt.</span></li>
+        <li><strong>Score.</strong> Every <span data-fill="hop">0.5 s</span> the model scores the newest 2.56 s of motion.</li>
+        <li><strong>Vote.</strong> The label is what most of the last <span data-fill="vote">4 windows (2 s)</span> say.</li>
+        <li><strong>Wait.</strong> A new label must win for <span data-fill="dwell">1 s</span> before it replaces the old one.</li>
+        <li><strong>Rest check.</strong> A flat, perfectly still phone shows Phone at rest, not Lying down.</li>
+      </ol>
+    </section>
   </div>
   <p id="notice" class="notice" role="status" hidden></p>
   <div class="live-top">
@@ -136,9 +150,15 @@
       </div>
     </article>
 
+    <section class="card scores-card" aria-labelledby="scores-title">
+      <h2 id="scores-title">Model scores, newest window</h2>
+      <div id="probabilities" class="bars"></div>
+      <p class="hint">Raw scores before any smoothing.</p>
+    </section>
+
     <aside class="card phone-card" id="mount-live" aria-labelledby="phone-title">
       <h2 id="phone-title">Phone at your waist, a little left of center</h2>
-      <img src="/phone-mount-back.svg" width="460" height="236" alt="Front of the waist, a little left of the belly button. Seen from behind the phone: power button up, cameras on your right, charger on your left, screen facing away from you.">
+      <img src="/phone-mount.svg" width="460" height="236" alt="Front of the waist, a little left of the belly button. Seen from behind the phone: power button up, cameras on your right, charger on your left, screen facing away from you.">
       <p id="mount-check" class="check" role="status"><span class="dot" aria-hidden="true"></span><span id="mount-text">Waiting for motion data.</span></p>
       <div class="calibrate">
         <button id="calibrate" class="button" type="button">Calibrate while standing</button>
@@ -161,24 +181,6 @@
     </div>
     <p id="timeline-empty" class="hint">Fills in as windows arrive, one every 0.5 s.</p>
   </section>
-
-  <div class="live-bottom">
-    <section class="card" aria-labelledby="scores-title">
-      <h2 id="scores-title">Model scores, newest window</h2>
-      <div id="probabilities" class="bars"></div>
-      <p class="hint">Raw scores before any smoothing.</p>
-    </section>
-    <section class="card" aria-labelledby="pipeline-title">
-      <h2 id="pipeline-title">How the label is decided</h2>
-      <ol class="pipeline">
-        <li><strong>Line up the axes.</strong> The phone’s axes are rotated to match the phone the model was trained with. <span id="pipeline-calibration">Calibration fine-tunes the tilt.</span></li>
-        <li><strong>Score.</strong> Every <span data-fill="hop">0.5 s</span> the model scores the newest 2.56 s of motion.</li>
-        <li><strong>Vote.</strong> The label is what most of the last <span data-fill="vote">4 windows (2 s)</span> say.</li>
-        <li><strong>Wait.</strong> A new label must win for <span data-fill="dwell">1 s</span> before it replaces the old one.</li>
-        <li><strong>Rest check.</strong> A flat, perfectly still phone shows Phone at rest, not Lying down.</li>
-      </ol>
-    </section>
-  </div>
 </section>
 </main>
 
