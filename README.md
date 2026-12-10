@@ -6,8 +6,6 @@ We recognize six activities from smartphone accelerometer and gyroscope data: wa
 
 > **Live demo:** [https://motion-lab.fly.dev](https://motion-lab.fly.dev)
 
-**If you are READING this, go give Drew a high-five!**
-
 ## Results
 
 Scores on the official UCI test set (9 subjects, 2,947 windows), never used for model selection:
@@ -435,11 +433,11 @@ To change the live models, update `configs/live/models.yaml` and `models/live/`,
 1. Install the [Fly CLI](https://fly.io/docs/flyctl/install/) (Windows, macOS, and Linux) and sign in with `fly auth login`. Your Fly account needs access to the `motion-lab` app.
 2. From the repository root, deploy and check:
    ```bash
-    fly deploy --ha=false --remote-only
-    fly status
+     fly deploy --ha=false --remote-only
+     fly status
    ```
 
-    `--ha=false` keeps a single machine, because all rooms live in one process. `--remote-only` builds the image on Fly.io, so Docker is not needed on your computer.
+     `--ha=false` keeps a single machine, because all rooms live in one process. `--remote-only` builds the image on Fly.io, so Docker is not needed on your computer.
 3. `fly status` should list one machine. If it lists two, run `fly scale count 1`.
 
 **Deploying or restarting ends every open room**, because rooms live in memory. Never deploy during a demo.
